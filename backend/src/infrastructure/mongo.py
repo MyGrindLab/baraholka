@@ -146,11 +146,27 @@ class MongoDBRepository:
                     "channels": [],
                     "created_at": datetime.now(UTC),
                 },
+                # /start means the user is talking to the bot again: un-block.
+                "$unset": {"blocked_at": "", "blocked_reason": ""},
             },
             upsert=True,
             return_document=True,
         )
         return result
+
+    async def mark_user_blocked(self, user_id: int, reason: str) -> None:
+        """Flag a user as having blocked the bot so notifications skip them."""
+        await self.db.users.update_one(
+            {"user_id": user_id},
+            {"$set": {"blocked_at": datetime.now(UTC), "blocked_reason": reason}},
+        )
+
+    async def clear_user_blocked(self, user_id: int) -> None:
+        """Remove the blocked flag; a no-op for users that aren't blocked."""
+        await self.db.users.update_one(
+            {"user_id": user_id, "blocked_at": {"$ne": None}},
+            {"$unset": {"blocked_at": "", "blocked_reason": ""}},
+        )
 
     async def get_user_subscriptions(self, user_id: int) -> dict:
         result = await self.db.users.find_one({"user_id": user_id})
@@ -198,7 +214,8 @@ class MongoDBRepository:
     async def get_subscribers_for_item(
         self, category: str, subcategory: str, channel_name: str = ""
     ) -> list[dict]:
-        query: dict = {f"subscriptions.{category}": subcategory}
+        # `"blocked_at": None` matches both a missing field and an explicit null.
+        query: dict = {f"subscriptions.{category}": subcategory, "blocked_at": None}
 
         if channel_name:
             query["$or"] = [
@@ -243,7 +260,9 @@ class MongoDBRepository:
 
     async def get_all_keyword_subscribers(self) -> list[dict]:
         """Get all users who have at least one keyword subscription."""
-        cursor = self.db.users.find({"keywords": {"$exists": True, "$ne": []}})
+        cursor = self.db.users.find(
+            {"keywords": {"$exists": True, "$ne": []}, "blocked_at": None}
+        )
         subscribers = await cursor.to_list(length=None)
         return subscribers
 

@@ -1,6 +1,7 @@
 from pycommontools.configs.logging import setup_logger
 from pycommontools.resources.singleton import Singleton
 from telegram import (
+    ChatMember,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
@@ -10,9 +11,11 @@ from telegram import (
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
+    ChatMemberHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
+    TypeHandler,
     filters,
 )
 
@@ -807,6 +810,54 @@ class SubscriptionBot(metaclass=Singleton):
 
             await query.edit_message_text(text, parse_mode="HTML")
 
+    async def track_activity(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Clear the blocked flag for any user who interacts with the bot.
+
+        Runs in group -1 ahead of every other handler; must never raise.
+        """
+        user = update.effective_user
+        if user is None:
+            return
+
+        try:
+            await self.mongo.clear_user_blocked(user.id)
+        except Exception as e:
+            logger.error(f"Failed to clear blocked flag for user {user.id}: {e}")
+
+    async def on_my_chat_member(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Track the user blocking (kicked) / unblocking (member) the bot."""
+        member_update = update.my_chat_member
+        if member_update is None or member_update.chat.type != "private":
+            return
+
+        user_id = member_update.from_user.id
+        new_status = member_update.new_chat_member.status
+
+        try:
+            if new_status == ChatMember.BANNED:
+                await self.mongo.mark_user_blocked(user_id, "my_chat_member: kicked")
+                logger.info(f"User {user_id} blocked the bot (my_chat_member)")
+            elif new_status == ChatMember.MEMBER:
+                await self.mongo.clear_user_blocked(user_id)
+                logger.info(f"User {user_id} unblocked the bot (my_chat_member)")
+        except Exception as e:
+            logger.error(f"Failed to update blocked flag for user {user_id}: {e}")
+
+    def register_activity_handlers(self, application: Application | None) -> None:
+        """Register blocked-user tracking handlers on the application."""
+        if application is None:
+            raise RuntimeError("Application is not initialized")
+
+        # group=-1 runs before the default group 0, so it never shadows commands.
+        application.add_handler(TypeHandler(Update, self.track_activity), group=-1)
+        application.add_handler(
+            ChatMemberHandler(self.on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER)
+        )
+
     async def setup(self):
         """Настройка бота (регистрация обработчиков)."""
         logger.info("Setting up subscription bot...")
@@ -815,6 +866,9 @@ class SubscriptionBot(metaclass=Singleton):
         self.application = (
             Application.builder().token(settings.telegram_bot_token).build()
         )
+
+        # Отслеживание блокировки бота пользователями
+        self.register_activity_handlers(self.application)
 
         # Регистрируем обработчики команд
         self.application.add_handler(CommandHandler("start", self.start))
