@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from mongomock_motor import AsyncMongoMockClient
+from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from src.infrastructure.mongo import MongoDBManager
 from src.main import app
@@ -39,7 +40,7 @@ def db() -> Iterator:
     """In-memory Mongo installed into the MongoDBManager singleton."""
     manager = MongoDBManager()
     previous = manager._db
-    mock_db = AsyncMongoMockClient()["test"]
+    mock_db: AsyncIOMotorDatabase = AsyncMongoMockClient()["test"]
     manager._db = mock_db
     try:
         yield mock_db
