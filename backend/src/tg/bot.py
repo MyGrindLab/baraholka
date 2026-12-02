@@ -1,18 +1,22 @@
 from pycommontools.configs.logging import setup_logger
 from pycommontools.resources.singleton import Singleton
 from telegram import (
+    ChatMember,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     KeyboardButton,
+    Message,
     ReplyKeyboardMarkup,
     Update,
 )
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
+    ChatMemberHandler,
     CommandHandler,
     ContextTypes,
     MessageHandler,
+    TypeHandler,
     filters,
 )
 
@@ -53,7 +57,7 @@ def get_main_menu_keyboard() -> ReplyKeyboardMarkup:
 class SubscriptionBot(metaclass=Singleton):
     def __init__(self) -> None:
         self.mongo = MongoDBRepository()
-        self.application = None
+        self.application: Application | None = None
 
     async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         user = update.effective_user
@@ -75,12 +79,18 @@ class SubscriptionBot(metaclass=Singleton):
             "/list - Посмотреть свои подписки\n"
             "/help - Помощь\n"
         )
+        if update.message is None:
+            return
+
         await update.message.reply_text(
             welcome_text, reply_markup=get_main_menu_keyboard(), parse_mode="HTML"
         )
 
     async def help_command(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Команда /help - помощь."""
+        if update.message is None:
+            return
+
         help_text = (
             "📚 Помощь по использованию бота\n\n"
             "🌐 Просматривайте объявления на <a href='https://baraholka.org'>baraholka.org</a>\n\n"
@@ -104,13 +114,19 @@ class SubscriptionBot(metaclass=Singleton):
 
     async def cancel(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Команда /cancel - отмена текущей операции."""
-        context.user_data.clear()
+        if context.user_data is not None:
+            context.user_data.clear()
+        if update.message is None:
+            return
         await update.message.reply_text(
             "Операция отменена.", reply_markup=get_main_menu_keyboard()
         )
 
     async def subscribe(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Команда /subscribe - показать категории для подписки."""
+        if update.effective_user is None:
+            return
+
         user_id = update.effective_user.id
 
         # Получаем текущие подписки пользователя
@@ -159,13 +175,17 @@ class SubscriptionBot(metaclass=Singleton):
             await update.callback_query.edit_message_text(
                 text, reply_markup=reply_markup
             )
-        else:
+        elif update.message is not None:
             await update.message.reply_text(text, reply_markup=reply_markup)
 
     async def show_subcategories(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE, category: str
     ):
         """Показать подкатегории для выбранной категории."""
+        query = update.callback_query
+        if query is None or update.effective_user is None:
+            return
+
         user_id = update.effective_user.id
 
         # Получаем текущие подписки пользователя
@@ -209,10 +229,13 @@ class SubscriptionBot(metaclass=Singleton):
             "Выберите подкатегории для подписки."
         )
 
-        await update.callback_query.edit_message_text(text, reply_markup=reply_markup)
+        await query.edit_message_text(text, reply_markup=reply_markup)
 
     async def unsubscribe(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Команда /unsubscribe - показать категории для отписки."""
+        if update.message is None or update.effective_user is None:
+            return
+
         user_id = update.effective_user.id
 
         # Получаем текущие подписки пользователя
@@ -253,6 +276,10 @@ class SubscriptionBot(metaclass=Singleton):
         self, update: Update, context: ContextTypes.DEFAULT_TYPE, category: str
     ):
         """Показать подкатегории для отписки."""
+        query = update.callback_query
+        if query is None or update.effective_user is None:
+            return
+
         user_id = update.effective_user.id
 
         # Получаем текущие подписки пользователя
@@ -261,7 +288,7 @@ class SubscriptionBot(metaclass=Singleton):
         category_subs = user_subscriptions.get(category, [])
 
         if not category_subs:
-            await update.callback_query.answer("Нет подписок в этой категории")
+            await query.answer("Нет подписок в этой категории")
             return
 
         # Создаем клавиатуру с подкатегориями
@@ -289,12 +316,15 @@ class SubscriptionBot(metaclass=Singleton):
             "Выберите подкатегории для отписки."
         )
 
-        await update.callback_query.edit_message_text(text, reply_markup=reply_markup)
+        await query.edit_message_text(text, reply_markup=reply_markup)
 
     async def list_subscriptions(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ):
         """Команда /list - показать подписки пользователя."""
+        if update.message is None or update.effective_user is None:
+            return
+
         user_id = update.effective_user.id
 
         subscriptions = await self.mongo.get_user_subscriptions(user_id)
@@ -344,6 +374,9 @@ class SubscriptionBot(metaclass=Singleton):
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
         """Manage keyword subscriptions."""
+        if update.effective_user is None:
+            return
+
         user_id = update.effective_user.id
         keywords = await self.mongo.get_user_keywords(user_id)
 
@@ -387,7 +420,7 @@ class SubscriptionBot(metaclass=Singleton):
             await update.callback_query.edit_message_text(
                 text, reply_markup=reply_markup, parse_mode="HTML"
             )
-        else:
+        elif update.message is not None:
             await update.message.reply_text(
                 text, reply_markup=reply_markup, parse_mode="HTML"
             )
@@ -396,6 +429,9 @@ class SubscriptionBot(metaclass=Singleton):
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
         """Request user to send a keyword."""
+        if context.user_data is None or update.callback_query is None:
+            return
+
         # Set state to expect keyword input
         context.user_data["awaiting_keyword"] = True
 
@@ -410,6 +446,9 @@ class SubscriptionBot(metaclass=Singleton):
     async def manage_channels(
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
+        if update.effective_user is None:
+            return
+
         user_id = update.effective_user.id
         user_channels = await self.mongo.get_user_channels(user_id)
 
@@ -466,7 +505,7 @@ class SubscriptionBot(metaclass=Singleton):
             await update.callback_query.edit_message_text(
                 text, reply_markup=reply_markup, parse_mode="HTML"
             )
-        else:
+        elif update.message is not None:
             await update.message.reply_text(
                 text, reply_markup=reply_markup, parse_mode="HTML"
             )
@@ -475,14 +514,19 @@ class SubscriptionBot(metaclass=Singleton):
         self, update: Update, context: ContextTypes.DEFAULT_TYPE
     ) -> None:
         """Обработка текстовых сообщений от пользователя."""
-        if not update.message or not update.message.text:
+        if (
+            not update.message
+            or not update.message.text
+            or update.effective_user is None
+        ):
             return
 
         user_id = update.effective_user.id
         text = update.message.text.strip()
+        user_data = context.user_data
 
         # Check if we're waiting for keyword input
-        if context.user_data.get("awaiting_keyword"):
+        if user_data is not None and user_data.get("awaiting_keyword"):
             keyword = text.lower().strip()
 
             # Validate keyword (не пустое, не слишком длинное)
@@ -500,7 +544,7 @@ class SubscriptionBot(metaclass=Singleton):
 
             # Add keyword
             await self.mongo.add_keyword(user_id, keyword)
-            context.user_data["awaiting_keyword"] = False
+            user_data["awaiting_keyword"] = False
 
             await update.message.reply_text(
                 f"✅ Ключевое слово добавлено: <b>{keyword}</b>",
@@ -665,12 +709,12 @@ class SubscriptionBot(metaclass=Singleton):
             parts = data.replace("notif_", "").split("_")
             if len(parts) == 2:
                 cat_id, subcat_id = parts
-                category = ID_TO_CATEGORY.get(cat_id)
-                subcategory = ID_TO_SUBCATEGORY.get(cat_id, {}).get(subcat_id)
+                notif_category = ID_TO_CATEGORY.get(cat_id)
+                notif_subcategory = ID_TO_SUBCATEGORY.get(cat_id, {}).get(subcat_id)
 
-                if category and subcategory:
+                if notif_category and notif_subcategory:
                     await self.mongo.remove_subcategory_subscription(
-                        user_id, category, subcategory
+                        user_id, notif_category, notif_subcategory
                     )
 
                     # Show quick confirmation
@@ -687,7 +731,7 @@ class SubscriptionBot(metaclass=Singleton):
                     if user_subscriptions:
                         text = (
                             "✅ Вы отписались от: "
-                            f"<b>{category}</b> → {subcategory}\n\n"
+                            f"<b>{notif_category}</b> → {notif_subcategory}\n\n"
                             "📋 Ваши текущие подписки:\n\n"
                         )
                         for cat, subcats in user_subscriptions.items():
@@ -699,16 +743,18 @@ class SubscriptionBot(metaclass=Singleton):
                     else:
                         text = (
                             "✅ Вы отписались от: "
-                            f"<b>{category}</b> → {subcategory}\n\n"
+                            f"<b>{notif_category}</b> → {notif_subcategory}\n\n"
                             "У вас больше нет активных подписок.\n"
                             "Используйте /subscribe для новых подписок."
                         )
 
                     # Send new message with updated subscriptions
-                    await query.message.reply_text(text, parse_mode="HTML")
+                    if isinstance(query.message, Message):
+                        await query.message.reply_text(text, parse_mode="HTML")
 
                     logger.info(
-                        f"User {user_id} unsubscribed from {category} → {subcategory} "
+                        f"User {user_id} unsubscribed from "
+                        f"{notif_category} → {notif_subcategory} "
                         "via notification button"
                     )
                 else:
@@ -754,7 +800,7 @@ class SubscriptionBot(metaclass=Singleton):
                 )
 
             # Send new message with updated info
-            if query.message:
+            if isinstance(query.message, Message):
                 await query.message.reply_text(text, parse_mode="HTML")
 
             logger.info(
@@ -807,36 +853,86 @@ class SubscriptionBot(metaclass=Singleton):
 
             await query.edit_message_text(text, parse_mode="HTML")
 
+    async def track_activity(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Clear the blocked flag for any user who interacts with the bot.
+
+        Runs in group -1 ahead of every other handler; must never raise.
+        """
+        user = update.effective_user
+        if user is None:
+            return
+
+        try:
+            await self.mongo.clear_user_blocked(user.id)
+        except Exception as e:
+            logger.error(f"Failed to clear blocked flag for user {user.id}: {e}")
+
+    async def on_my_chat_member(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Track the user blocking (kicked) / unblocking (member) the bot."""
+        member_update = update.my_chat_member
+        if member_update is None or member_update.chat.type != "private":
+            return
+
+        user_id = member_update.from_user.id
+        new_status = member_update.new_chat_member.status
+
+        try:
+            if new_status == ChatMember.BANNED:
+                await self.mongo.mark_user_blocked(user_id, "my_chat_member: kicked")
+                logger.info(f"User {user_id} blocked the bot (my_chat_member)")
+            elif new_status == ChatMember.MEMBER:
+                await self.mongo.clear_user_blocked(user_id)
+                logger.info(f"User {user_id} unblocked the bot (my_chat_member)")
+        except Exception as e:
+            logger.error(f"Failed to update blocked flag for user {user_id}: {e}")
+
+    def register_activity_handlers(self, application: Application | None) -> None:
+        """Register blocked-user tracking handlers on the application."""
+        if application is None:
+            raise RuntimeError("Application is not initialized")
+
+        # group=-1 runs before the default group 0, so it never shadows commands.
+        application.add_handler(TypeHandler(Update, self.track_activity), group=-1)
+        application.add_handler(
+            ChatMemberHandler(self.on_my_chat_member, ChatMemberHandler.MY_CHAT_MEMBER)
+        )
+
     async def setup(self):
         """Настройка бота (регистрация обработчиков)."""
         logger.info("Setting up subscription bot...")
 
         # Создаем приложение
-        self.application = (
-            Application.builder().token(settings.telegram_bot_token).build()
-        )
+        app = Application.builder().token(settings.telegram_bot_token).build()
+        self.application = app
+
+        # Отслеживание блокировки бота пользователями
+        self.register_activity_handlers(app)
 
         # Регистрируем обработчики команд
-        self.application.add_handler(CommandHandler("start", self.start))
-        self.application.add_handler(CommandHandler("help", self.help_command))
-        self.application.add_handler(CommandHandler("subscribe", self.subscribe))
-        self.application.add_handler(CommandHandler("unsubscribe", self.unsubscribe))
-        self.application.add_handler(CommandHandler("keywords", self.manage_keywords))
-        self.application.add_handler(CommandHandler("channels", self.manage_channels))
-        self.application.add_handler(CommandHandler("list", self.list_subscriptions))
-        self.application.add_handler(CommandHandler("cancel", self.cancel))
+        app.add_handler(CommandHandler("start", self.start))
+        app.add_handler(CommandHandler("help", self.help_command))
+        app.add_handler(CommandHandler("subscribe", self.subscribe))
+        app.add_handler(CommandHandler("unsubscribe", self.unsubscribe))
+        app.add_handler(CommandHandler("keywords", self.manage_keywords))
+        app.add_handler(CommandHandler("channels", self.manage_channels))
+        app.add_handler(CommandHandler("list", self.list_subscriptions))
+        app.add_handler(CommandHandler("cancel", self.cancel))
 
         # Регистрируем обработчик callback
-        self.application.add_handler(CallbackQueryHandler(self.handle_callback))
+        app.add_handler(CallbackQueryHandler(self.handle_callback))
 
         # Регистрируем обработчик текстовых сообщений (должен быть последним)
-        self.application.add_handler(
+        app.add_handler(
             MessageHandler(filters.TEXT & ~filters.COMMAND, self.handle_message)
         )
 
         # Инициализируем приложение
-        await self.application.initialize()
-        await self.application.start()
+        await app.initialize()
+        await app.start()
 
         logger.info("Bot setup complete")
 

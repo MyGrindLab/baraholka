@@ -3,7 +3,7 @@ import asyncio
 from pycommontools.configs.logging import setup_logger
 from pycommontools.resources.singleton import Singleton
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import TelegramError
+from telegram.error import Forbidden, TelegramError
 
 from src.core.settings import settings
 from src.infrastructure.mongo import MongoDBRepository
@@ -34,6 +34,13 @@ class NotificationService(metaclass=Singleton):
             )
             logger.debug(f"Notification sent to user {user_id}")
             return True
+        except Forbidden as e:
+            logger.warning(f"User {user_id} blocked the bot; marking blocked: {e}")
+            try:
+                await self.mongo.mark_user_blocked(user_id, str(e))
+            except Exception as db_error:
+                logger.error(f"Failed to mark user {user_id} as blocked: {db_error}")
+            return False
         except TelegramError as e:
             logger.error(f"Failed to send notification to user {user_id}: {e}")
             return False

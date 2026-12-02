@@ -11,9 +11,11 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Baraholka backend (FastAPI + Telethon + MongoDB) and frontend (React + Vite) moved into the monorepo, with Docker files under `infrastructure/backend/`
 - `make up` now serves the UI on http://localhost:3000 with hot reload, and `make lint-frontend` / `make test-frontend` run ESLint and Vitest in Docker (KAN-59)
 - Dark theme: a header toggle switches the UI (and embedded Telegram posts) to dark; follows the OS setting until you choose, and remembers your choice (KAN-69)
+- The bot stops sending notifications to users who blocked it, and resumes automatically if they message it again (KAN-70)
 
 ### Changed
 
 ### Fixed
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
 - API only accepts known channels (404 otherwise), matches search text literally, and restricts CORS to `ALLOW_ORIGINS` in production (KAN-54)
+- `make check` passes again: backend type errors fixed; bot commands no longer crash on edited messages or inaccessible notification messages
