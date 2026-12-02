@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import api from './services/api'
 
-function TelegramPost({ channel, messageId, classifications, hasReplies = false }) {
+function TelegramPost({ channel, messageId, classifications, hasReplies = false, theme = 'light' }) {
   const containerRef = useRef(null)
-  const widgetLoadedRef = useRef(false)
+  // Key of the widget currently injected; re-inject only when it changes.
+  const widgetKeyRef = useRef(null)
   const [replies, setReplies] = useState([])
   const [showReplies, setShowReplies] = useState(false)
   const [loadingReplies, setLoadingReplies] = useState(false)
 
   // Загрузка виджета Telegram
   useEffect(() => {
-    if (!containerRef.current || widgetLoadedRef.current) return
+    const widgetKey = `${channel}/${messageId}/${theme}`
+    if (!containerRef.current || widgetKeyRef.current === widgetKey) return
 
-    widgetLoadedRef.current = true
+    widgetKeyRef.current = widgetKey
+    // Drop the previous script/iframe so a theme switch re-renders the widget
     containerRef.current.innerHTML = ''
 
     const script = document.createElement('script')
@@ -20,9 +23,12 @@ function TelegramPost({ channel, messageId, classifications, hasReplies = false 
     script.async = true
     script.setAttribute('data-telegram-post', `${channel}/${messageId}`)
     script.setAttribute('data-width', '100%')
+    if (theme === 'dark') {
+      script.setAttribute('data-dark', '1')
+    }
 
     containerRef.current.appendChild(script)
-  }, [channel, messageId])
+  }, [channel, messageId, theme])
 
   const handleToggleReplies = async () => {
     if (showReplies) {

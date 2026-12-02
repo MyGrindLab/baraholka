@@ -5,6 +5,22 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Baraholka Dubai - Барахолка Дубай</title>
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Apply the theme before first paint to avoid a light flash.
+      // Keep the key and logic in sync with src/useTheme.js.
+      (function () {
+        try {
+          var stored = localStorage.getItem('baraholka-theme');
+          var theme = stored === 'light' || stored === 'dark'
+            ? stored
+            : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+          document.documentElement.dataset.theme = theme;
+        } catch (e) {
+          // localStorage/matchMedia unavailable: stay on the default (light) theme.
+        }
+      })();
+    </script>
     <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-5580777050158333"
      crossorigin="anonymous"></script>
   </head>

@@ -51,6 +51,42 @@ describe('TelegramPost', () => {
     expect(script.getAttribute('src')).toContain('telegram.org/js/telegram-widget.js')
   })
 
+  it('omits data-dark in light theme (and by default)', () => {
+    const { container, rerender } = render(<TelegramPost channel="c" messageId={1} />)
+    expect(container.querySelector('.telegram-post-container script')).not.toHaveAttribute('data-dark')
+    rerender(<TelegramPost channel="c" messageId={1} theme="light" />)
+    expect(container.querySelector('.telegram-post-container script')).not.toHaveAttribute('data-dark')
+  })
+
+  it('sets data-dark="1" on the widget script in dark theme', () => {
+    const { container } = render(<TelegramPost channel="c" messageId={1} theme="dark" />)
+    expect(container.querySelector('.telegram-post-container script')).toHaveAttribute('data-dark', '1')
+  })
+
+  it('re-injects the widget (removing the old script) when theme changes', () => {
+    const { container, rerender } = render(<TelegramPost channel="c" messageId={1} theme="light" />)
+    const first = container.querySelector('.telegram-post-container script')
+    rerender(<TelegramPost channel="c" messageId={1} theme="dark" />)
+    const scripts = container.querySelectorAll('.telegram-post-container script')
+    expect(scripts).toHaveLength(1)
+    expect(scripts[0]).not.toBe(first)
+    expect(first.isConnected).toBe(false)
+    expect(scripts[0]).toHaveAttribute('data-dark', '1')
+    expect(scripts[0]).toHaveAttribute('data-telegram-post', 'c/1')
+
+    rerender(<TelegramPost channel="c" messageId={1} theme="light" />)
+    const back = container.querySelectorAll('.telegram-post-container script')
+    expect(back).toHaveLength(1)
+    expect(back[0]).not.toHaveAttribute('data-dark')
+  })
+
+  it('does not re-inject when re-rendered with the same theme', () => {
+    const { container, rerender } = render(<TelegramPost channel="c" messageId={1} theme="dark" />)
+    const first = container.querySelector('.telegram-post-container script')
+    rerender(<TelegramPost channel="c" messageId={1} theme="dark" hasReplies />)
+    expect(container.querySelector('.telegram-post-container script')).toBe(first)
+  })
+
   it('shows no replies button when hasReplies=false', () => {
     render(<TelegramPost channel="c" messageId={1} hasReplies={false} />)
     expect(screen.queryByRole('button', { name: /Ответы/ })).not.toBeInTheDocument()

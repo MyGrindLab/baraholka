@@ -1,6 +1,8 @@
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react'
 import TelegramPost from './TelegramPost'
 import AdBlock from './AdBlock'
+import ThemeToggle from './ThemeToggle'
+import { useTheme } from './useTheme'
 import api from './services/api'
 
 function App() {
@@ -25,6 +27,7 @@ function App() {
   const sentinelRef = useRef(null)
   const pageSize = 21
   const botConfig = api.getBotConfig()
+  const { theme, toggleTheme } = useTheme()
 
   // Load categories and channels on mount
   useEffect(() => {
@@ -168,14 +171,17 @@ function App() {
               <h1>🛍️ {pageTitle}</h1>
               <p>{pageDescription}</p>
             </div>
-            <a
-              href={`https://t.me/${botConfig.username}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="subscribe-btn"
-            >
-              🔔 Подписаться на уведомления
-            </a>
+            <div className="header-actions">
+              <a
+                href={`https://t.me/${botConfig.username}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="subscribe-btn"
+              >
+                🔔 Подписаться на уведомления
+              </a>
+              <ThemeToggle theme={theme} onToggle={toggleTheme} />
+            </div>
           </div>
         </div>
       </header>
@@ -313,6 +319,7 @@ function App() {
                         messageId={item.message_id}
                         classifications={item.classifications}
                         hasReplies={item.is_has_replies}
+                        theme={theme}
                       />
                       {shouldShowAd && (
                         <div key={`ad-${index}`} className="inline-ad-item">
@@ -325,18 +332,12 @@ function App() {
               </div>
 
               {/* Sentinel для бесконечного скролла */}
-              <div ref={sentinelRef} style={{
-                height: '100px',
-                margin: '40px 0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}>
+              <div ref={sentinelRef} className="scroll-sentinel">
                 {loadingMore && (
                   <div className="loading">Загрузка...</div>
                 )}
                 {!hasMore && (
-                  <div style={{ color: '#999', fontSize: '14px' }}>
+                  <div className="all-loaded">
                     ✓ Все посты загружены
                   </div>
                 )}

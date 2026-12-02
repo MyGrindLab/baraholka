@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
 import api from './services/api'
+import { THEME_STORAGE_KEY } from './useTheme'
 
 vi.mock('./services/api', () => ({
   default: {
@@ -16,8 +17,8 @@ vi.mock('./services/api', () => ({
 
 vi.mock('./AdBlock', () => ({ default: () => null }))
 vi.mock('./TelegramPost', () => ({
-  default: ({ channel, messageId }) => (
-    <div data-testid="post">{`${channel}/${messageId}`}</div>
+  default: ({ channel, messageId, theme }) => (
+    <div data-testid="post" data-theme={theme}>{`${channel}/${messageId}`}</div>
   )
 }))
 
@@ -108,5 +109,39 @@ describe('App', () => {
         expect.objectContaining({ category: '', channel: 'all', search: '' })
       )
     )
+  })
+
+  it('renders the theme toggle in the header', async () => {
+    render(<App />)
+    await screen.findAllByTestId('post')
+    const btn = screen.getByRole('button', { name: 'Переключить тему' })
+    expect(btn).toHaveAttribute('aria-pressed', 'false')
+    expect(btn.closest('header')).not.toBeNull()
+  })
+
+  it('clicking the toggle flips data-theme, persists it and passes theme to posts', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await screen.findAllByTestId('post')
+    expect(document.documentElement.dataset.theme).toBe('light')
+
+    const btn = screen.getByRole('button', { name: 'Переключить тему' })
+    await user.click(btn)
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark')
+    expect(btn).toHaveAttribute('aria-pressed', 'true')
+    screen.getAllByTestId('post').forEach((p) => expect(p).toHaveAttribute('data-theme', 'dark'))
+
+    await user.click(btn)
+    expect(document.documentElement.dataset.theme).toBe('light')
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe('light')
+  })
+
+  it('starts dark when dark is stored', async () => {
+    window.localStorage.setItem(THEME_STORAGE_KEY, 'dark')
+    render(<App />)
+    await screen.findAllByTestId('post')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(screen.getByRole('button', { name: 'Переключить тему' })).toHaveAttribute('aria-pressed', 'true')
   })
 })
