@@ -124,13 +124,13 @@ async def get_items(
 
         skip = (params.page - 1) * params.page_size
 
-        cursor = (
+        find_cursor = (
             collection.find(query)
             .sort("posted_at", -1)
             .skip(skip)
             .limit(params.page_size)
         )
-        items = await cursor.to_list(length=params.page_size)
+        items = await find_cursor.to_list(length=params.page_size)
 
         for item in items:
             item["is_has_replies"] = await check_replies(collection, item["message_id"])

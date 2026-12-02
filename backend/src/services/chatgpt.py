@@ -1,6 +1,11 @@
 import json
 
 from openai import AsyncOpenAI
+from openai.types.chat import (
+    ChatCompletionContentPartImageParam,
+    ChatCompletionContentPartParam,
+    ChatCompletionMessageParam,
+)
 from pycommontools.configs.logging import setup_logger
 
 from src.core.categories import CATEGORIES
@@ -12,7 +17,16 @@ client = AsyncOpenAI(api_key=settings.openai_api_key)
 
 
 async def classify_ad(text: str, base64_images: list[str]) -> tuple[dict, int, int]:
-    messages = [
+    user_content: list[ChatCompletionContentPartParam] = [
+        {"type": "text", "text": text},
+        *[
+            ChatCompletionContentPartImageParam(
+                type="image_url", image_url={"url": img}
+            )
+            for img in base64_images
+        ],
+    ]
+    messages: list[ChatCompletionMessageParam] = [
         {
             "role": "system",
             "content": (
@@ -37,13 +51,7 @@ async def classify_ad(text: str, base64_images: list[str]) -> tuple[dict, int, i
         },
         {
             "role": "user",
-            "content": [
-                {"type": "text", "text": text},
-                *[
-                    {"type": "image_url", "image_url": {"url": img}}
-                    for img in base64_images
-                ],
-            ],
+            "content": user_content,
         },
     ]
 
