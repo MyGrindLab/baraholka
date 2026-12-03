@@ -1,6 +1,5 @@
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import TelegramPost from './TelegramPost'
-import AdBlock from './AdBlock'
 import ThemeToggle from './ThemeToggle'
 import { useTheme } from './useTheme'
 import api from './services/api'
@@ -297,60 +296,32 @@ function App() {
         )}
 
         {!loading && items.length > 0 && (
-          <div className="content-with-sidebar">
-            {/* Левый sidebar с рекламой */}
-            <aside className="sidebar sidebar-left">
-              <div className="sidebar-ad-sticky">
-                <AdBlock slot="sidebar-left" format="vertical" />
-              </div>
-            </aside>
-
-            {/* Основной контент */}
-            <div className="main-content">
-              <div className="items-grid">
-                {items.map((item, index) => {
-                  // Каждый 6-й элемент - реклама (начиная с 5-го индекса: 5, 11, 17...)
-                  const shouldShowAd = (index + 1) % 6 === 0;
-
-                  return (
-                    <Fragment key={`${item.channel_name}-${item.message_id}`}>
-                      <TelegramPost
-                        channel={item.channel_name}
-                        messageId={item.message_id}
-                        classifications={item.classifications}
-                        hasReplies={item.is_has_replies}
-                        theme={theme}
-                      />
-                      {shouldShowAd && (
-                        <div key={`ad-${index}`} className="inline-ad-item">
-                          <AdBlock slot={`inline-ad-${Math.floor(index / 6)}`} />
-                        </div>
-                      )}
-                    </Fragment>
-                  );
-                })}
-              </div>
-
-              {/* Sentinel для бесконечного скролла */}
-              <div ref={sentinelRef} className="scroll-sentinel">
-                {loadingMore && (
-                  <div className="loading">Загрузка...</div>
-                )}
-                {!hasMore && (
-                  <div className="all-loaded">
-                    ✓ Все посты загружены
-                  </div>
-                )}
-              </div>
+          <>
+            <div className="items-grid">
+              {items.map((item) => (
+                <TelegramPost
+                  key={`${item.channel_name}-${item.message_id}`}
+                  channel={item.channel_name}
+                  messageId={item.message_id}
+                  classifications={item.classifications}
+                  hasReplies={item.is_has_replies}
+                  theme={theme}
+                />
+              ))}
             </div>
 
-            {/* Правый sidebar с рекламой */}
-            <aside className="sidebar sidebar-right">
-              <div className="sidebar-ad-sticky">
-                <AdBlock slot="sidebar-right" format="vertical" />
-              </div>
-            </aside>
-          </div>
+            {/* Sentinel для бесконечного скролла */}
+            <div ref={sentinelRef} className="scroll-sentinel">
+              {loadingMore && (
+                <div className="loading">Загрузка...</div>
+              )}
+              {!hasMore && (
+                <div className="all-loaded">
+                  ✓ Все посты загружены
+                </div>
+              )}
+            </div>
+          </>
         )}
       </div>
     </>

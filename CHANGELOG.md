@@ -14,6 +14,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - The bot stops sending notifications to users who blocked it, and resumes automatically if they message it again (KAN-70)
 
 ### Changed
+- Ad placeholders removed; posts now show in an even grid of equal-width cards (4 per row on wide screens, then 3, 2, 1), with cards in a row the same height
 
 ### Fixed
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
