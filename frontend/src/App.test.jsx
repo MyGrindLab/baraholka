@@ -15,7 +15,6 @@ vi.mock('./services/api', () => ({
   }
 }))
 
-vi.mock('./AdBlock', () => ({ default: () => null }))
 vi.mock('./TelegramPost', () => ({
   default: ({ channel, messageId, theme }) => (
     <div data-testid="post" data-theme={theme}>{`${channel}/${messageId}`}</div>
