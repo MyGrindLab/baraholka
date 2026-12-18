@@ -13,6 +13,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - `make up` now serves the UI on http://localhost:3000 with hot reload, and `make lint-frontend` / `make test-frontend` run ESLint and Vitest in Docker (KAN-59)
 - Dark theme: a header toggle switches the UI (and embedded Telegram posts) to dark; follows the OS setting until you choose, and remembers your choice (KAN-69)
 - The bot stops sending notifications to users who blocked it, and resumes automatically if they message it again (KAN-70)
+- README and CLAUDE.md files describe Baraholka instead of the template it was forked from (KAN-65)
 
 ### Changed
 - Ad placeholders removed; posts now show in an even grid of equal-width cards (4 per row on wide screens, then 3, 2, 1), with cards in a row the same height
