@@ -211,18 +211,29 @@ class MongoDBRepository:
                 {"user_id": user_id}, {"$unset": {f"subscriptions.{category}": ""}}
             )
 
-    async def get_subscribers_for_item(
-        self, category: str, subcategory: str, channel_name: str = ""
-    ) -> list[dict]:
-        # `"blocked_at": None` matches both a missing field and an explicit null.
-        query: dict = {f"subscriptions.{category}": subcategory, "blocked_at": None}
+    @staticmethod
+    def _channel_filter(channel_name: str) -> dict:
+        """Match users who selected this channel, or who selected none (= all)."""
+        if not channel_name:
+            return {}
 
-        if channel_name:
-            query["$or"] = [
+        return {
+            "$or": [
                 {"channels": {"$size": 0}},
                 {"channels": {"$exists": False}},
                 {"channels": channel_name},
             ]
+        }
+
+    async def get_subscribers_for_item(
+        self, category: str, subcategory: str, channel_name: str = ""
+    ) -> list[dict]:
+        # `"blocked_at": None` matches both a missing field and an explicit null.
+        query: dict = {
+            f"subscriptions.{category}": subcategory,
+            "blocked_at": None,
+            **self._channel_filter(channel_name),
+        }
 
         cursor = self.db.users.find(query)
         subscribers = await cursor.to_list(length=None)
@@ -258,10 +269,14 @@ class MongoDBRepository:
         subscribers = await cursor.to_list(length=None)
         return subscribers
 
-    async def get_all_keyword_subscribers(self) -> list[dict]:
-        """Get all users who have at least one keyword subscription."""
+    async def get_all_keyword_subscribers(self, channel_name: str = "") -> list[dict]:
+        """Get users with at least one keyword who follow the given channel."""
         cursor = self.db.users.find(
-            {"keywords": {"$exists": True, "$ne": []}, "blocked_at": None}
+            {
+                "keywords": {"$exists": True, "$ne": []},
+                "blocked_at": None,
+                **self._channel_filter(channel_name),
+            }
         )
         subscribers = await cursor.to_list(length=None)
         return subscribers
