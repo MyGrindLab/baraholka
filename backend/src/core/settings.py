@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     openai_api_key: str = ""
+    openai_model: str = "gpt-4.1-mini"
     telegram_bot_token: str = ""
 
     messages_batch_size: int = 100

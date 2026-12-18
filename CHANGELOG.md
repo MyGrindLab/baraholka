@@ -20,4 +20,5 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 ### Fixed
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
 - API only accepts known channels (404 otherwise), matches search text literally, and restricts CORS to `ALLOW_ORIGINS` in production (KAN-54)
+- Ads no longer appear under a fake "categories" category, are no longer classified and notified twice, and are no longer lost when an OpenAI call fails (KAN-57)
 - `make check` passes again: backend type errors fixed; bot commands no longer crash on edited messages or inaccessible notification messages

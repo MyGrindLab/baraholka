@@ -213,15 +213,7 @@ class ChannelMonitor:
                 channel_entity, last_datetime=last_datetime
             )
 
-        messages = await self._group_and_save_batch(
-            channel_entity.username, batch_messages
-        )
-
-        try:
-            notification_service = NotificationService()
-            await notification_service.notify_new_items_batch(messages)
-        except Exception as e:
-            logger.error(f"Error sending notifications: {e}")
+        await self._process_batch(channel_entity.username, batch_messages)
 
     async def _fetch_batch(
         self,
@@ -257,11 +249,14 @@ class ChannelMonitor:
 
         return batch_messages
 
-    async def _group_and_save_batch(
-        self, channel: str, batch_messages: list
-    ) -> list[dict]:
+    async def _process_batch(self, channel: str, batch_messages: list) -> None:
+        """Classify, save and notify about each message, one at a time.
+
+        The next run resumes after the highest saved message_id, so items are saved
+        in id order as they finish: a run cut short loses no unprocessed message.
+        """
         if not batch_messages:
-            return []
+            return
 
         total_input_tokens = 0
         total_output_tokens = 0
@@ -272,15 +267,15 @@ class ChannelMonitor:
 
         messages_to_process = []
         for message in messages:
-            if not message["grouped_id"]:
-                messages_to_process.append(message)
+            if message["grouped_id"]:
+                existed_msg = await self.mongo.db[channel].find_one(
+                    filter={"grouped_id": message["grouped_id"]}
+                )
 
-            existed_msg = await self.mongo.db[channel].find_one(
-                filter={"grouped_id": message["grouped_id"]}
-            )
+                if existed_msg:
+                    continue
 
-            if not existed_msg:
-                messages_to_process.append(message)
+            messages_to_process.append(message)
 
             # TODO: add duplicate detection logic here
             # message_hash = hash(
@@ -291,26 +286,45 @@ class ChannelMonitor:
             f"{channel}: New {len(messages)} messages and {len(replies)} replies"
         )
 
-        for item in messages_to_process:
-            classifications, input_tokens, output_tokens = await classify_ad(
-                item["text"], item.get("media", [])
-            )
+        for item in sorted(
+            messages_to_process + replies, key=lambda i: i["message_id"]
+        ):
+            if item["is_reply"]:
+                await self.mongo.save_messages(channel, [item])
+                continue
 
-            item["classifications"] = classifications
-            item.pop("media", None)
+            media = item.pop("media", [])
 
-            total_input_tokens += input_tokens
-            total_output_tokens += output_tokens
+            try:
+                classifications, input_tokens, output_tokens = await classify_ad(
+                    item["text"], media
+                )
+                item["classifications"] = classifications
+                total_input_tokens += input_tokens
+                total_output_tokens += output_tokens
+            except Exception as e:
+                logger.exception(
+                    "%s: Failed to classify message %s: %s",
+                    channel,
+                    item["message_id"],
+                    e,
+                )
+                item["classifications"] = {}
+                item["classification_status"] = "failed"
+
+            await self.mongo.save_messages(channel, [item])
+            await self._notify(item)
 
             await asyncio.sleep(0.1)  # To avoid hitting rate limits
 
         logger.info(f"Total prompt tokens: {total_input_tokens}")
         logger.info(f"Total completion tokens: {total_output_tokens}")
 
-        all_items = messages_to_process + replies
-        await self.mongo.save_messages(channel, all_items)
-
-        return messages_to_process
+    async def _notify(self, item: dict) -> None:
+        try:
+            await NotificationService().notify_new_items_batch([item])
+        except Exception as e:
+            logger.error(f"Error sending notifications: {e}")
 
     async def disconnect(self) -> None:
         try:
