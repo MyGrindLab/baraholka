@@ -15,6 +15,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - The bot stops sending notifications to users who blocked it, and resumes automatically if they message it again (KAN-70)
 
 ### Changed
+- Lint, type checks and tests must pass before a new version is built and deployed (KAN-60)
 - Ad placeholders removed; posts now show in an even grid of equal-width cards (4 per row on wide screens, then 3, 2, 1), with cards in a row the same height
 
 ### Fixed
