@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -24,5 +24,6 @@ class MessagePaginationSearchParams(PaginationParams):
     search: str | None = Field(default=None, max_length=200)
     category: str | None = Field(default=None, max_length=100)
     subcategory: str | None = Field(default=None, max_length=100)
-    date_from: datetime | None = None
-    date_to: datetime | None = None
+    # Whole days in Dubai time, both inclusive.
+    date_from: date | None = None
+    date_to: date | None = None

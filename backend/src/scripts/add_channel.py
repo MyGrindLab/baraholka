@@ -2,7 +2,7 @@ import asyncio
 
 from pycommontools.configs.logging import setup_logger
 
-from src.infrastructure.mongo import MongoDBManager
+from src.infrastructure.mongo import MongoDBManager, ensure_indexes
 
 logger = setup_logger("add_channel")
 
@@ -27,6 +27,8 @@ async def add_channel():
         )
         if result.upserted_id:
             logger.info(f"Канал '{channel_name}' добавлен с ID: {result.upserted_id}")
+
+    await ensure_indexes(mongo_manager.db)
 
     await mongo_manager.disconnect()
 

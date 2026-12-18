@@ -1,8 +1,14 @@
 from datetime import UTC, datetime, timedelta
 
-from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+from motor.motor_asyncio import (
+    AsyncIOMotorClient,
+    AsyncIOMotorCollection,
+    AsyncIOMotorDatabase,
+)
 from pycommontools.configs.logging import setup_logger
 from pycommontools.resources.singleton import Singleton
+from pymongo import ASCENDING, DESCENDING
+from pymongo.errors import DuplicateKeyError
 
 from src.core.settings import settings
 
@@ -85,6 +91,37 @@ class MongoDBManager(metaclass=Singleton):
     async def disconnect(self) -> None:
         if self._client:
             self._client.close()
+
+
+async def _ensure_unique_index(collection: AsyncIOMotorCollection, key: str) -> None:
+    """Create a unique index, or a plain one if the data already has duplicates."""
+    try:
+        await collection.create_index([(key, ASCENDING)], unique=True)
+    except DuplicateKeyError as e:
+        logger.error(
+            f"No unique index on {collection.name}.{key}, using a plain one; "
+            f"remove the duplicates and restart to enforce uniqueness: {e}"
+        )
+        # Named differently so the unique index can still be built later.
+        await collection.create_index([(key, ASCENDING)], name=f"{key}_non_unique")
+
+
+async def ensure_channel_indexes(collection: AsyncIOMotorCollection) -> None:
+    await _ensure_unique_index(collection, "message_id")
+    await collection.create_index(
+        [("posted_at", DESCENDING), ("message_id", DESCENDING)]
+    )
+    await collection.create_index([("reply_to_msg_id", ASCENDING)])
+    await collection.create_index([("grouped_id", ASCENDING)])
+
+
+async def ensure_indexes(db: AsyncIOMotorDatabase) -> None:
+    """Create every index the app relies on. Safe to run on each startup."""
+    await _ensure_unique_index(db["users"], "user_id")
+    await db["users"].create_index([("keywords", ASCENDING)])
+
+    async for channel in db["channels"].find({}):
+        await ensure_channel_indexes(db[channel["name"]])
 
 
 def get_mongo_db() -> AsyncIOMotorDatabase:

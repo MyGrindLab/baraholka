@@ -1,4 +1,5 @@
 import re
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -11,12 +12,19 @@ from src.schemas.message import (
 )
 from src.schemas.pagination import PaginatedResponse
 from src.services.channels import ChannelService
-from src.services.messages import check_replies, get_all_replies_recursive
+from src.services.messages import find_feed_page, get_all_replies
 
 logger = setup_logger("api.messages")
 
 
 router = APIRouter()
+
+# The ads and their audience are in Dubai, which has no daylight saving time.
+DUBAI_TZ = timezone(timedelta(hours=4))
+
+
+def day_start(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=DUBAI_TZ)
 
 
 async def ensure_channel(name: str) -> None:
@@ -47,93 +55,30 @@ async def get_items(
         date_query = {}
 
         if params.date_from:
-            date_query["$gte"] = params.date_from
+            date_query["$gte"] = day_start(params.date_from)
         if params.date_to:
-            date_query["$lte"] = params.date_to
+            date_query["$lt"] = day_start(params.date_to) + timedelta(days=1)
 
         query["posted_at"] = date_query
 
     collection_name = params.channel if params.channel else "all"
 
     if collection_name == "all":
-        channel_service = ChannelService()
-        channels = await channel_service.get_all_channels()
-
-        if not channels:
-            return PaginatedResponse(
-                items=[],
-                total=0,
-                page=params.page,
-                page_size=params.page_size,
-                total_pages=0,
-            )
-
-        first_channel = channels[0]["name"]
-
-        pipeline = [
-            {"$match": query},
-            {"$addFields": {"_channel": first_channel}},
-        ]
-
-        for channel in channels[1:]:
-            pipeline.append(
-                {
-                    "$unionWith": {
-                        "coll": channel["name"],
-                        "pipeline": [
-                            {"$match": query},
-                            {"$addFields": {"_channel": channel["name"]}},
-                        ],
-                    }
-                }
-            )
-
-        pipeline.extend(
-            [
-                {"$sort": {"posted_at": -1}},
-                {
-                    "$facet": {
-                        "items": [
-                            {"$skip": (params.page - 1) * params.page_size},
-                            {"$limit": params.page_size},
-                        ],
-                        "total": [
-                            {"$count": "count"},
-                        ],
-                    }
-                },
-            ]
-        )
-
-        cursor = repository.db[first_channel].aggregate(pipeline)
-        result = await cursor.to_list(length=1)
-
-        items = result[0]["items"]
-        total = result[0]["total"][0]["count"] if result[0]["total"] else 0
-
-        for item in items:
-            item["is_has_replies"] = await check_replies(
-                repository.db[item["_channel"]], item["message_id"]
-            )
+        channels = [c["name"] for c in await ChannelService().get_all_channels()]
     else:
         await ensure_channel(collection_name)
+        channels = [collection_name]
 
-        collection = repository.db[collection_name]
-
-        total = await collection.count_documents(query)
-
-        skip = (params.page - 1) * params.page_size
-
-        find_cursor = (
-            collection.find(query)
-            .sort("posted_at", -1)
-            .skip(skip)
-            .limit(params.page_size)
+    if channels:
+        items, total = await find_feed_page(
+            repository.db,
+            channels,
+            query,
+            skip=(params.page - 1) * params.page_size,
+            limit=params.page_size,
         )
-        items = await find_cursor.to_list(length=params.page_size)
-
-        for item in items:
-            item["is_has_replies"] = await check_replies(collection, item["message_id"])
+    else:
+        items, total = [], 0
 
     message_items = [MessageItem(**item) for item in items]
 
@@ -185,6 +130,6 @@ async def get_message_replies(channel: str, message_id: int) -> list[MessageItem
             detail=f"Message {message_id} not found in channel {channel}",
         )
 
-    replies = await get_all_replies_recursive(repository.db[channel], message_id)
+    replies = await get_all_replies(repository.db[channel], message_id)
 
     return [MessageItem(**reply) for reply in replies]

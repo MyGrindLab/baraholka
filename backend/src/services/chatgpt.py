@@ -1,4 +1,5 @@
 import json
+import re
 
 from openai import AsyncOpenAI
 from openai.types.chat import (
@@ -13,7 +14,41 @@ from src.core.settings import settings
 
 logger = setup_logger("chatgpt")
 
-client = AsyncOpenAI(api_key=settings.openai_api_key)
+# The SDK retries timeouts, 429s and 5xx itself, with exponential backoff.
+# The timeout is short because a whole monitoring run is capped at 5 minutes.
+client = AsyncOpenAI(api_key=settings.openai_api_key, timeout=20, max_retries=2)
+
+
+def parse_classifications(content: str) -> dict[str, list[str]]:
+    """Parse the model reply, keeping only known categories and subcategories.
+
+    Returns {} (unclassified, hidden from the feed) if the reply is not a JSON object.
+    """
+    content = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content)
+
+    try:
+        parsed = json.loads(content)
+    except json.JSONDecodeError:
+        logger.error(f"Failed to parse JSON response: {content}")
+        return {}
+
+    if not isinstance(parsed, dict):
+        logger.error(f"Expected a JSON object, got: {content}")
+        return {}
+
+    result: dict[str, list[str]] = {}
+
+    for category, subcategories in parsed.items():
+        if category not in CATEGORIES:
+            logger.warning(f"Dropping unknown category: {category}")
+            continue
+
+        if not isinstance(subcategories, list):
+            subcategories = []
+
+        result[category] = [sub for sub in CATEGORIES[category] if sub in subcategories]
+
+    return result
 
 
 async def classify_ad(text: str, base64_images: list[str]) -> tuple[dict, int, int]:
@@ -42,7 +77,7 @@ async def classify_ad(text: str, base64_images: list[str]) -> tuple[dict, int, i
                 "лучше иметь один супер точный вариант, "
                 "чем 1 супер точный и 1 не совсем точный). "
                 "Я передам тебе список доступных категорий и подкатегорий: "
-                f"{CATEGORIES}. Верни ответ в формате: "
+                f"{CATEGORIES}. Верни ответ в формате JSON: "
                 '{"<category_name1>": [<sub1>, ...], "<category_name2>": [...], ...}'
                 "Если ты понимаешь, что данное объявление содержит спам или "
                 "продвигает запрещённые товары или услуги, верни пустой "
@@ -56,18 +91,17 @@ async def classify_ad(text: str, base64_images: list[str]) -> tuple[dict, int, i
     ]
 
     response = await client.chat.completions.create(
-        model="gpt-4.1-mini", messages=messages
+        model=settings.openai_model,
+        messages=messages,
+        # Requires the word "JSON" to appear in the prompt.
+        response_format={"type": "json_object"},
     )
 
     response_content = response.choices[0].message.content or "{}"
 
     logger.debug(f"ChatGPT response: {response_content}")
 
-    try:
-        parsed_response = json.loads(response_content)
-    except json.JSONDecodeError:
-        logger.error(f"Failed to parse JSON response: {response_content}")
-        parsed_response = {"categories": [], "subcategories": []}
+    parsed_response = parse_classifications(response_content)
 
     if not response.usage:
         logger.warning("Response usage information is missing")

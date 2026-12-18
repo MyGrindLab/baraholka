@@ -37,6 +37,9 @@ FRONTEND_IMAGE     := baraholkafrontend:local
 # frontend/src bind-mounted for live edits. No network.
 FRONTEND_TEST_RUN  := docker run --rm --network none -v "$(CURDIR)/frontend/src:/app/src" $(FRONTEND_DEV_IMAGE)
 
+# Extra `docker build` flags for the check images; CI passes its layer cache here.
+BUILD_FLAGS ?=
+
 NETWORK_CREATE  := docker network inspect baraholka-network >/dev/null 2>&1 || docker network create baraholka-network
 
 .DEFAULT_GOAL := help
@@ -100,10 +103,10 @@ build-backend: ## Build the backend runtime image
 	docker build --tag $(BACKEND_IMAGE) -f infrastructure/backend/Dockerfile .
 
 build-test: ## Build the backend test image (runtime deps + dev extras)
-	docker build --target test --tag $(BACKEND_TEST_IMAGE) -f infrastructure/backend/Dockerfile .
+	docker build $(BUILD_FLAGS) --target test --tag $(BACKEND_TEST_IMAGE) -f infrastructure/backend/Dockerfile .
 
 build-frontend-dev: ## Build the frontend dev image (Vite + dev deps)
-	docker build --target dev --tag $(FRONTEND_DEV_IMAGE) -f infrastructure/frontend/Dockerfile frontend
+	docker build $(BUILD_FLAGS) --target dev --tag $(FRONTEND_DEV_IMAGE) -f infrastructure/frontend/Dockerfile frontend
 
 lock-frontend: ## Update frontend/package-lock.json in a container (add packages: P="-D pkg@ver")
 	docker run --rm --user $$(id -u):$$(id -g) -e npm_config_cache=/tmp/.npm \
@@ -137,8 +140,9 @@ e2e: ## Bring the stack up for browser E2E (driven via the Playwright MCP)
 
 lint: lint-frontend lint-backend ## Lint every component
 
-lint-frontend: build-frontend-dev ## Lint the frontend (ESLint)
+lint-frontend: build-frontend-dev ## Lint the frontend (ESLint) and check the production build
 	$(FRONTEND_TEST_RUN) npm run lint $(A)
+	$(FRONTEND_TEST_RUN) npm run build
 
 lint-backend: build-test ## Lint + typecheck the backend (ruff, mypy)
 	$(BACKEND_TEST_RUN) sh -c '$(BACKEND_LINT)'
@@ -150,8 +154,8 @@ check: lint test ## Full pre-PR gate — must be green before a PR is opened
 
 ## --- data --------------------------------------------------------------
 
-migrate: ## Apply database migrations
-	@echo "migrate: no migrations yet — Mongo index creation is tracked in KAN-63" && exit 1
+migrate: build-backend ## Create the MongoDB indexes (the backend also does this at startup)
+	$(BACKEND_RUN) uv run python -m src.scripts.create_indexes
 
 clean: ## Stop everything and delete volumes (destroys local data)
 	$(COMPOSE_FRONTEND) down -v

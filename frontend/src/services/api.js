@@ -12,9 +12,11 @@ class ApiService {
    * @param {string} [params.subcategory] - Subcategory filter
    * @param {string} [params.date_from] - Start date filter
    * @param {string} [params.date_to] - End date filter
+   * @param {Object} [options]
+   * @param {AbortSignal} [options.signal] - Cancels the request
    * @returns {Promise<Object>} Paginated response with items
    */
-  async getItems(params) {
+  async getItems(params, { signal } = {}) {
     const queryParams = new URLSearchParams()
 
     Object.entries(params).forEach(([key, value]) => {
@@ -23,7 +25,7 @@ class ApiService {
       }
     })
 
-    const response = await fetch(`${API_BASE_URL}/items?${queryParams}`)
+    const response = await fetch(`${API_BASE_URL}/items?${queryParams}`, { signal })
 
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`)
@@ -92,22 +94,6 @@ class ApiService {
       if (response.status === 404) {
         throw new Error('Message not found')
       }
-      throw new Error(`HTTP error! status: ${response.status}`)
-    }
-
-    return response.json()
-  }
-
-  /**
-   * Get reply count for a specific message
-   * @param {string} channel - Channel name
-   * @param {number} messageId - Message ID
-   * @returns {Promise<Object>} Object with message_id and replies_count
-   */
-  async getRepliesCount(channel, messageId) {
-    const response = await fetch(`${API_BASE_URL}/${channel}/${messageId}/replies/count`)
-
-    if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`)
     }
 

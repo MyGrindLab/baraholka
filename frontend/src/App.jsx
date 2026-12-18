@@ -4,16 +4,20 @@ import ThemeToggle from './ThemeToggle'
 import { useTheme } from './useTheme'
 import api from './services/api'
 
+const PAGE_SIZE = 21
+const SEARCH_DEBOUNCE_MS = 300
+
 function App() {
   const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState(null)
   const [page, setPage] = useState(1)
-  const [, setTotalPages] = useState(1)
   const [hasMore, setHasMore] = useState(true)
   const [categories, setCategories] = useState({})
   const [channels, setChannels] = useState([])
+  // What is typed in the search box; filters.search follows it after a pause
+  const [searchText, setSearchText] = useState('')
   const [filters, setFilters] = useState({
     search: '',
     category: '',
@@ -24,7 +28,7 @@ function App() {
   })
 
   const sentinelRef = useRef(null)
-  const pageSize = 21
+  const requestRef = useRef(null)
   const botConfig = api.getBotConfig()
   const { theme, toggleTheme } = useTheme()
 
@@ -45,62 +49,64 @@ function App() {
     loadInitialData()
   }, [])
 
-  const fetchItems = useCallback(async (resetItems = false) => {
+  // Starting a request cancels the previous one, so a slow, outdated response
+  // can never overwrite the results of a newer one.
+  const fetchPage = useCallback(async (targetPage) => {
+    requestRef.current?.abort()
+    const controller = new AbortController()
+    requestRef.current = controller
+
+    const isFirstPage = targetPage === 1
+    setLoading(isFirstPage)
+    setLoadingMore(!isFirstPage)
+    setError(null)
+
     try {
-      if (resetItems) {
-        setLoading(true)
-      } else {
-        setLoadingMore(true)
-      }
-      setError(null)
+      const data = await api.getItems(
+        {
+          page: targetPage,
+          page_size: PAGE_SIZE,
+          channel: filters.channel,
+          search: filters.search,
+          category: filters.category,
+          subcategory: filters.subcategory,
+          date_from: filters.dateFrom,
+          date_to: filters.dateTo
+        },
+        { signal: controller.signal }
+      )
+      if (controller.signal.aborted) return
 
-      const currentPage = resetItems ? 1 : page + 1
-
-      const params = {
-        page: currentPage,
-        page_size: pageSize,
-        channel: filters.channel,
-        search: filters.search,
-        category: filters.category,
-        subcategory: filters.subcategory,
-        date_from: filters.dateFrom,
-        date_to: filters.dateTo
-      }
-
-      const data = await api.getItems(params)
-
-      if (resetItems) {
-        setItems(data.items)
-        setPage(1)
-      } else {
-        setItems(prev => [...prev, ...data.items])
-        setPage(currentPage)
-      }
-
-      setTotalPages(data.total_pages)
-      setHasMore(currentPage < data.total_pages)
+      setItems(prev => (isFirstPage ? data.items : [...prev, ...data.items]))
+      setPage(targetPage)
+      setHasMore(targetPage < data.total_pages)
     } catch (err) {
+      if (controller.signal.aborted) return
       setError(err.message)
       console.error('Error fetching items:', err)
-    } finally {
-      setLoading(false)
-      setLoadingMore(false)
     }
-  }, [page, pageSize, filters])
 
-  // Fetch items when filters change (reset)
-  useEffect(() => {
-    setItems([])
-    setPage(1)
-    setHasMore(true)
-    fetchItems(true)
+    setLoading(false)
+    setLoadingMore(false)
   }, [filters])
 
-  const loadMore = useCallback(() => {
-    if (!loadingMore && hasMore) {
-      fetchItems(false)
-    }
-  }, [loadingMore, hasMore, fetchItems])
+  // Load the first page on mount and whenever the filters change
+  useEffect(() => {
+    setItems([])
+    setHasMore(true)
+    fetchPage(1)
+
+    return () => requestRef.current?.abort()
+  }, [fetchPage])
+
+  // Apply the search text once typing stops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setFilters(prev => (prev.search === searchText ? prev : { ...prev, search: searchText }))
+    }, SEARCH_DEBOUNCE_MS)
+
+    return () => clearTimeout(timer)
+  }, [searchText])
 
   // Intersection Observer для автоматической подгрузки при скролле
   useEffect(() => {
@@ -110,8 +116,7 @@ function App() {
       (entries) => {
         const entry = entries[0]
         if (entry.isIntersecting && hasMore && !loadingMore && !loading) {
-          console.log('🔄 Загрузка следующей страницы...')
-          loadMore()
+          fetchPage(page + 1)
         }
       },
       {
@@ -124,7 +129,7 @@ function App() {
     observer.observe(sentinelRef.current)
 
     return () => observer.disconnect()
-  }, [hasMore, loadingMore, loading, loadMore])
+  }, [hasMore, loadingMore, loading, page, fetchPage])
 
   const handleFilterChange = (key, value) => {
     setFilters(prev => {
@@ -135,7 +140,6 @@ function App() {
       }
       return newFilters
     })
-    setPage(1)
   }
 
   const availableSubcategories = filters.category
@@ -143,6 +147,7 @@ function App() {
     : []
 
   const handleResetFilters = () => {
+    setSearchText('')
     setFilters({
       search: '',
       category: '',
@@ -218,8 +223,8 @@ function App() {
                 id="search"
                 type="text"
                 placeholder="Поиск по тексту..."
-                value={filters.search}
-                onChange={(e) => handleFilterChange('search', e.target.value)}
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
               />
             </div>
           </div>
