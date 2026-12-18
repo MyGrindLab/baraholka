@@ -10,9 +10,6 @@ from motor.motor_asyncio import AsyncIOMotorDatabase
 from src.infrastructure.mongo import MongoDBManager
 from src.main import app
 
-# Manual script that needs a live Telegram session; not a pytest module.
-collect_ignore = ["test_e2e.py"]
-
 BASE_TIME = datetime(2025, 1, 1, tzinfo=UTC)
 
 

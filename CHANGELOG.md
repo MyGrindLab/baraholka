@@ -11,6 +11,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 <!-- - New capability, one line, with the PR and Jira key: `Health endpoint at /healthz ([#12](...), PROJ-123)` -->
 - Baraholka backend (FastAPI + Telethon + MongoDB) and frontend (React + Vite) moved into the monorepo, with Docker files under `infrastructure/backend/`
 - `make up` now serves the UI on http://localhost:3000 with hot reload, and `make lint-frontend` / `make test-frontend` run ESLint and Vitest in Docker (KAN-59)
+- Backend tests cover channels, message grouping, bot buttons and notification links, with no secrets or network needed (KAN-58)
 - Dark theme: a header toggle switches the UI (and embedded Telegram posts) to dark; follows the OS setting until you choose, and remembers your choice (KAN-69)
 - The bot stops sending notifications to users who blocked it, and resumes automatically if they message it again (KAN-70)
 

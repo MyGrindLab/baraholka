@@ -1,3 +1,5 @@
+"""Manual check: classify live Telegram messages. Needs SESSION_STRING and OpenAI."""
+
 import asyncio
 import base64
 import io
@@ -10,7 +12,7 @@ from telethon.sessions import StringSession
 from src.core.settings import settings
 from src.services.chatgpt import classify_ad
 
-logger = setup_logger("test_classification", level="INFO")
+logger = setup_logger("classify_messages", level="INFO")
 
 
 def compress_and_resize_image(
@@ -24,7 +26,7 @@ def compress_and_resize_image(
         return buffer.getvalue()
 
 
-async def test_messages_classification(
+async def classify_messages(
     channel_name: str, start_id: int, end_id: int
 ) -> None:
     if not settings.session_string:
@@ -114,12 +116,12 @@ async def test_messages_classification(
 
     finally:
         if client and client.is_connected():
-            client.disconnect()
+            await client.disconnect()  # type: ignore[misc]
         logger.info("Disconnected from Telegram")
 
 
 async def main() -> None:
-    await test_messages_classification("dubai_barakholka", 144079, 144080)
+    await classify_messages("dubai_barakholka", 144079, 144080)
 
 
 if __name__ == "__main__":
