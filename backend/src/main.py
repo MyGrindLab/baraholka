@@ -12,7 +12,7 @@ from src.api.health import router as health_router
 from src.api.messages import router as messages_router
 from src.api.tg import router as tg_router
 from src.core.settings import settings
-from src.infrastructure.mongo import MongoDBManager
+from src.infrastructure.mongo import MongoDBManager, ensure_indexes
 from src.services.monitor import run_scheduler
 from src.tg.bot import SubscriptionBot
 
@@ -27,6 +27,9 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator:
     logger.info("API started and connected to MongoDB")
 
     await mongo_manager.db.command("ping")
+
+    await ensure_indexes(mongo_manager.db)
+    logger.info("MongoDB indexes are in place")
 
     scheduler_task = asyncio.create_task(run_scheduler())
     logger.info("Scheduler started in background")
