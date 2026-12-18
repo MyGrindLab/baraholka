@@ -150,8 +150,8 @@ check: lint test ## Full pre-PR gate — must be green before a PR is opened
 
 ## --- data --------------------------------------------------------------
 
-migrate: ## Apply database migrations
-	@echo "migrate: no migrations yet — Mongo index creation is tracked in KAN-63" && exit 1
+migrate: build-backend ## Create the MongoDB indexes (the backend also does this at startup)
+	$(BACKEND_RUN) uv run python -m src.scripts.create_indexes
 
 clean: ## Stop everything and delete volumes (destroys local data)
 	$(COMPOSE_FRONTEND) down -v
