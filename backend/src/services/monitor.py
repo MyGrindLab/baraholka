@@ -314,7 +314,8 @@ class ChannelMonitor:
 
     async def disconnect(self) -> None:
         try:
-            self.telegram_client.disconnect()
+            # Returns a coroutine while the event loop is running.
+            await self.telegram_client.disconnect()  # type: ignore[misc]
         except Exception as e:
             logger.warning("Error disconnecting Telegram client: %s", e)
 

@@ -18,6 +18,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Ad placeholders removed; posts now show in an even grid of equal-width cards (4 per row on wide screens, then 3, 2, 1), with cards in a row the same height
 
 ### Fixed
+- The channel monitor closes its Telegram connection after every run instead of leaking one per run (KAN-61)
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
 - API only accepts known channels (404 otherwise), matches search text literally, and restricts CORS to `ALLOW_ORIGINS` in production (KAN-54)
 - `make check` passes again: backend type errors fixed; bot commands no longer crash on edited messages or inaccessible notification messages
