@@ -44,7 +44,7 @@ NETWORK_CREATE  := docker network inspect baraholka-network >/dev/null 2>&1 || d
 
 .DEFAULT_GOAL := help
 .PHONY: help up up-frontend up-backend up-infra down down-infra restart ps logs build rebuild \
-        build-test build-backend build-frontend-dev lock-frontend sh-frontend sh-backend \
+        build-test build-backend build-frontend-dev lock-backend lock-frontend sh-frontend sh-backend \
         test test-frontend test-backend e2e lint lint-frontend lint-backend fmt check migrate clean
 
 help: ## Show available targets
@@ -107,6 +107,10 @@ build-test: ## Build the backend test image (runtime deps + dev extras)
 
 build-frontend-dev: ## Build the frontend dev image (Vite + dev deps)
 	docker build $(BUILD_FLAGS) --target dev --tag $(FRONTEND_DEV_IMAGE) -f infrastructure/frontend/Dockerfile frontend
+
+lock-backend: ## Update backend/uv.lock in a container (upgrade packages: P="pillow pymongo")
+	docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -v "$(CURDIR)/backend:/app" -w /app \
+	  ghcr.io/astral-sh/uv:0.6.12-python3.13-bookworm-slim uv lock $(foreach p,$(P),--upgrade-package $(p))
 
 lock-frontend: ## Update frontend/package-lock.json in a container (add packages: P="-D pkg@ver")
 	docker run --rm --user $$(id -u):$$(id -g) -e npm_config_cache=/tmp/.npm \

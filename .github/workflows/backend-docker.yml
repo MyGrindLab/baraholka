@@ -16,6 +16,10 @@ concurrency:
   group: baraholka-backend-image-deploy
   cancel-in-progress: false
 
+# Least privilege by default; a job that needs more asks for it.
+permissions:
+  contents: read
+
 jobs:
   check:
     name: Lint and test

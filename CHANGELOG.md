@@ -22,6 +22,9 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Ad placeholders removed; posts now show in an even grid of equal-width cards (4 per row on wide screens, then 3, 2, 1), with cards in a row the same height
 - Search waits until you stop typing instead of sending a request per keystroke, and outdated results never replace newer ones (KAN-66)
 
+### Security
+- Dependencies with known vulnerabilities are updated in the backend and frontend, and deploy workflows run with read-only permissions by default
+
 ### Fixed
 - The channel monitor closes its Telegram connection after every run instead of leaking one per run (KAN-61)
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
