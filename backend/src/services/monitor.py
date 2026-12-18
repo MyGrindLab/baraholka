@@ -1,7 +1,7 @@
 import asyncio
 import base64
 import io
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from PIL import Image
@@ -17,6 +17,10 @@ from src.services.chatgpt import classify_ad
 from src.services.notifications import NotificationService
 
 logger = setup_logger("monitor")
+
+# Ads that OpenAI failed to classify are retried on later runs for this long.
+RETRY_WINDOW = timedelta(hours=24)
+RETRY_BATCH_SIZE = 10
 
 
 class ChannelMonitor:
@@ -201,6 +205,8 @@ class ChannelMonitor:
             logger.exception("Error processing channel %s: %s", channel_name, str(e))
 
     async def _process_messages(self, channel_entity) -> None:
+        await self._retry_failed(channel_entity)
+
         last_message_id = await self.mongo.get_last_message_id(channel_entity.username)
 
         if last_message_id:
@@ -213,15 +219,63 @@ class ChannelMonitor:
                 channel_entity, last_datetime=last_datetime
             )
 
-        messages = await self._group_and_save_batch(
-            channel_entity.username, batch_messages
+        await self._process_batch(channel_entity.username, batch_messages)
+
+    async def _retry_failed(self, channel_entity) -> None:
+        """Classify recent ads whose classification failed, then notify about them."""
+        channel = channel_entity.username
+        collection = self.mongo.db[channel]
+
+        # Least-tried first, so one ad that always fails can't block the others.
+        cursor = (
+            collection.find(
+                {
+                    "classification_status": "failed",
+                    "posted_at": {"$gte": datetime.now(UTC) - RETRY_WINDOW},
+                }
+            )
+            .sort([("classification_attempts", 1), ("message_id", 1)])
+            .limit(RETRY_BATCH_SIZE)
         )
 
-        try:
-            notification_service = NotificationService()
-            await notification_service.notify_new_items_batch(messages)
-        except Exception as e:
-            logger.error(f"Error sending notifications: {e}")
+        for item in await cursor.to_list(length=RETRY_BATCH_SIZE):
+            by_id = {"message_id": item["message_id"]}
+
+            try:
+                # Images aren't stored, so fetch the original messages again.
+                originals = await self.telegram_client.get_messages(
+                    channel_entity, ids=[item["message_id"], *item["submessage_ids"]]
+                )
+                grouped, _ = await self.group_messages_in_batches(
+                    [message for message in originals if message], channel
+                )
+                media = grouped[0]["media"] if grouped else []
+                classifications, _, _ = await classify_ad(item["text"], media)
+            except Exception as e:
+                logger.warning(
+                    "%s: Retry failed for message %s: %s",
+                    channel,
+                    item["message_id"],
+                    e,
+                )
+                await collection.update_one(
+                    by_id, {"$inc": {"classification_attempts": 1}}
+                )
+                # OpenAI is probably still down: leave the time for new messages.
+                return
+
+            await collection.update_one(
+                by_id,
+                {
+                    "$set": {"classifications": classifications},
+                    "$unset": {
+                        "classification_status": "",
+                        "classification_attempts": "",
+                    },
+                },
+            )
+            item["classifications"] = classifications
+            await self._notify(item)
 
     async def _fetch_batch(
         self,
@@ -257,11 +311,14 @@ class ChannelMonitor:
 
         return batch_messages
 
-    async def _group_and_save_batch(
-        self, channel: str, batch_messages: list
-    ) -> list[dict]:
+    async def _process_batch(self, channel: str, batch_messages: list) -> None:
+        """Classify, save and notify about each message, one at a time.
+
+        The next run resumes after the highest saved message_id, so items are saved
+        in id order as they finish: a run cut short loses no unprocessed message.
+        """
         if not batch_messages:
-            return []
+            return
 
         total_input_tokens = 0
         total_output_tokens = 0
@@ -272,15 +329,15 @@ class ChannelMonitor:
 
         messages_to_process = []
         for message in messages:
-            if not message["grouped_id"]:
-                messages_to_process.append(message)
+            if message["grouped_id"]:
+                existed_msg = await self.mongo.db[channel].find_one(
+                    filter={"grouped_id": message["grouped_id"]}
+                )
 
-            existed_msg = await self.mongo.db[channel].find_one(
-                filter={"grouped_id": message["grouped_id"]}
-            )
+                if existed_msg:
+                    continue
 
-            if not existed_msg:
-                messages_to_process.append(message)
+            messages_to_process.append(message)
 
             # TODO: add duplicate detection logic here
             # message_hash = hash(
@@ -291,26 +348,48 @@ class ChannelMonitor:
             f"{channel}: New {len(messages)} messages and {len(replies)} replies"
         )
 
-        for item in messages_to_process:
-            classifications, input_tokens, output_tokens = await classify_ad(
-                item["text"], item.get("media", [])
-            )
+        for item in sorted(
+            messages_to_process + replies, key=lambda i: i["message_id"]
+        ):
+            if item["is_reply"]:
+                await self.mongo.save_messages(channel, [item])
+                continue
 
-            item["classifications"] = classifications
-            item.pop("media", None)
+            media = item.pop("media", [])
 
-            total_input_tokens += input_tokens
-            total_output_tokens += output_tokens
+            try:
+                classifications, input_tokens, output_tokens = await classify_ad(
+                    item["text"], media
+                )
+                item["classifications"] = classifications
+                total_input_tokens += input_tokens
+                total_output_tokens += output_tokens
+            except Exception as e:
+                logger.exception(
+                    "%s: Failed to classify message %s: %s",
+                    channel,
+                    item["message_id"],
+                    e,
+                )
+                item["classifications"] = {}
+                item["classification_status"] = "failed"
+
+            await self.mongo.save_messages(channel, [item])
+
+            # A failed ad is announced once a retry classifies it.
+            if "classification_status" not in item:
+                await self._notify(item)
 
             await asyncio.sleep(0.1)  # To avoid hitting rate limits
 
         logger.info(f"Total prompt tokens: {total_input_tokens}")
         logger.info(f"Total completion tokens: {total_output_tokens}")
 
-        all_items = messages_to_process + replies
-        await self.mongo.save_messages(channel, all_items)
-
-        return messages_to_process
+    async def _notify(self, item: dict) -> None:
+        try:
+            await NotificationService().notify_new_items_batch([item])
+        except Exception as e:
+            logger.error(f"Error sending notifications: {e}")
 
     async def disconnect(self) -> None:
         try:

@@ -25,5 +25,6 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - The channel monitor closes its Telegram connection after every run instead of leaking one per run (KAN-61)
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
 - API only accepts known channels (404 otherwise), matches search text literally, and restricts CORS to `ALLOW_ORIGINS` in production (KAN-54)
+- Ads no longer appear under a fake "categories" category, are no longer classified and notified twice, and ads that OpenAI fails to classify are retried for 24 hours instead of blocking or losing the batch (KAN-57)
 - `make check` passes again: backend type errors fixed; bot commands no longer crash on edited messages or inaccessible notification messages
 - The "По дату" filter includes the selected day, and both date filters use Dubai time (KAN-62)
