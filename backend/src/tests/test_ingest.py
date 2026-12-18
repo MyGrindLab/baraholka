@@ -1,7 +1,7 @@
 """KAN-57: classification output is validated and no batch is lost or doubled."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -135,7 +135,9 @@ async def test_album_is_one_item_and_skipped_when_already_saved(
 # ---- AC3: one failure doesn't lose the batch -------------------------------
 
 
-async def test_failed_call_does_not_stop_the_batch(db, channel_monitor, openai):
+async def test_failed_call_does_not_stop_the_batch(
+    db, channel_monitor, openai, notify
+):
     ok = reply(json.dumps(VALID))
     openai.side_effect = [ok, TimeoutError("openai"), ok]
 
@@ -150,6 +152,7 @@ async def test_failed_call_does_not_stop_the_batch(db, channel_monitor, openai):
     assert docs[2]["classification_status"] == "failed"
     assert docs[3]["classifications"] == VALID
     assert "classification_status" not in docs[3]
+    assert notified_ids(notify) == [1, 3]
 
 
 async def test_interrupted_run_keeps_finished_items_and_resumes_after_them(
@@ -176,3 +179,109 @@ async def test_notification_error_does_not_stop_the_batch(db, channel_monitor, n
     notify.side_effect = RuntimeError("telegram")
     await run(channel_monitor, [message(1), message(2)])
     assert sorted(await saved(db)) == [1, 2]
+
+
+# ---- retrying failed ads ---------------------------------------------------
+
+
+@pytest.fixture
+def telegram(channel_monitor, monkeypatch) -> AsyncMock:
+    """Telegram client that returns each requested message, with an image."""
+
+    async def get_messages(_channel, ids):
+        return [
+            message(i, media=SimpleNamespace(), grouped_id=7 if len(ids) > 1 else None)
+            for i in ids
+        ]
+
+    async def download_media(_media, file):
+        file.write(b"raw")
+
+    client = AsyncMock()
+    client.get_messages.side_effect = get_messages
+    client.download_media.side_effect = download_media
+    channel_monitor._telegram_client = client
+    monkeypatch.setattr(
+        ChannelMonitor, "compress_and_resize_image", staticmethod(lambda _: b"img")
+    )
+    return client
+
+
+async def add_failed(db, message_id: int, hours_ago: float = 1, **extra) -> None:
+    doc = {
+        "message_id": message_id,
+        "submessage_ids": [],
+        "posted_at": datetime.now(UTC) - timedelta(hours=hours_ago),
+        "text": f"ad {message_id}",
+        "classifications": {},
+        "classification_status": "failed",
+    }
+    await db["chan"].insert_one(doc | extra)
+
+
+async def test_failed_ad_is_classified_and_announced_once_on_a_later_run(
+    db, channel_monitor, openai, notify, telegram
+):
+    await add_failed(db, 1, submessage_ids=[2], classification_attempts=3)
+
+    await run(channel_monitor, [])
+    await run(channel_monitor, [])
+
+    doc = (await saved(db))[1]
+    assert doc["classifications"] == VALID
+    assert "classification_status" not in doc
+    assert "classification_attempts" not in doc
+    assert openai.await_count == 1
+    assert notified_ids(notify) == [1]
+    # The text plus both album images, fetched again from Telegram.
+    assert len(openai.await_args.kwargs["messages"][1]["content"]) == 3
+
+
+async def test_deleted_message_is_retried_with_its_text_only(
+    db, channel_monitor, openai, telegram
+):
+    telegram.get_messages.side_effect = None
+    telegram.get_messages.return_value = [None]
+    await add_failed(db, 1)
+
+    await run(channel_monitor, [])
+
+    assert (await saved(db))[1]["classifications"] == VALID
+    assert len(openai.await_args.kwargs["messages"][1]["content"]) == 1
+
+
+async def test_retries_stop_at_the_first_failure_and_rotate(
+    db, channel_monitor, openai, notify, telegram
+):
+    await add_failed(db, 1)
+    await add_failed(db, 2)
+    ok = reply(json.dumps(VALID))
+    openai.side_effect = [TimeoutError("openai"), ok, TimeoutError("openai")]
+
+    await run(channel_monitor, [])
+    assert openai.await_count == 1
+
+    # Ad 1 failed last time, so ad 2 goes first now.
+    await run(channel_monitor, [])
+    docs = await saved(db)
+    assert docs[2]["classifications"] == VALID
+    assert docs[1]["classification_status"] == "failed"
+    assert docs[1]["classification_attempts"] == 2
+    assert notified_ids(notify) == [2]
+
+
+async def test_failed_retry_does_not_hold_up_new_messages(
+    db, channel_monitor, openai, telegram
+):
+    await add_failed(db, 1)
+    openai.side_effect = [TimeoutError("openai"), reply(json.dumps(VALID))]
+
+    await run(channel_monitor, [message(2)])
+
+    assert (await saved(db))[2]["classifications"] == VALID
+
+
+async def test_old_failures_are_left_alone(db, channel_monitor, openai, telegram):
+    await add_failed(db, 1, hours_ago=25)
+    await run(channel_monitor, [])
+    openai.assert_not_awaited()
