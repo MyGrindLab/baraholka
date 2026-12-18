@@ -21,7 +21,7 @@ def seed(db, coro_factory) -> TestClient:
 
 
 def index_keys(info: dict) -> dict[str, bool]:
-    """Map 'field' -> is unique, for single-field indexes other than _id."""
+    """Map leading field -> is unique, for every index except _id."""
     return {
         index["key"][0][0]: bool(index.get("unique"))
         for name, index in info.items()
@@ -82,6 +82,24 @@ def test_feed_is_newest_first_and_paginated(client):
     assert page(3)["items"] == []
     assert [page(n)["total"] for n in (1, 3)] == [3, 3]
     assert page(1)["total_pages"] == 2
+
+
+def test_ads_posted_in_the_same_second_keep_their_order_across_pages(db):
+    async def insert() -> None:
+        ads = [make_message("chan", i, "ad") for i in (2, 4, 1, 3)]
+        await db["channels"].insert_one({"name": "chan"})
+        await db["chan"].insert_many(
+            [ad | {"posted_at": ads[0]["posted_at"]} for ad in ads]
+        )
+
+    api = seed(db, insert)
+    ids = []
+    for page in (1, 2):
+        params = {"channel": "chan", "page": page, "page_size": 2}
+        resp = api.get("/api/items", params=params)
+        ids += [i["message_id"] for i in resp.json()["items"]]
+
+    assert ids == [4, 3, 2, 1]
 
 
 @pytest.mark.parametrize("params", [{"page": 0}, {"page_size": 0}, {"page_size": 101}])

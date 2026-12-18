@@ -10,11 +10,15 @@ async def find_feed_page(
     """
     first, *rest = channels
 
+    # posted_at alone isn't unique: without a tiebreaker, ads posted in the same
+    # second could repeat or go missing between pages.
+    newest_first = {"posted_at": -1, "message_id": -1}
+
     # Each channel walks its own posted_at index and stops after skip + limit
     # documents, so only those are merged and sorted.
     newest: list[dict] = [
         {"$match": query},
-        {"$sort": {"posted_at": -1}},
+        {"$sort": newest_first},
         {"$limit": skip + limit},
     ]
     page_pipeline = [
@@ -29,7 +33,7 @@ async def find_feed_page(
             }
             for name in rest
         ),
-        {"$sort": {"posted_at": -1}},
+        {"$sort": {**newest_first, "_channel": 1}},
         {"$skip": skip},
         {"$limit": limit},
     ]

@@ -8,7 +8,7 @@ from motor.motor_asyncio import (
 from pycommontools.configs.logging import setup_logger
 from pycommontools.resources.singleton import Singleton
 from pymongo import ASCENDING, DESCENDING
-from pymongo.errors import OperationFailure
+from pymongo.errors import DuplicateKeyError
 
 from src.core.settings import settings
 
@@ -97,7 +97,7 @@ async def _ensure_unique_index(collection: AsyncIOMotorCollection, key: str) -> 
     """Create a unique index, or a plain one if the data already has duplicates."""
     try:
         await collection.create_index([(key, ASCENDING)], unique=True)
-    except OperationFailure as e:
+    except DuplicateKeyError as e:
         logger.error(
             f"No unique index on {collection.name}.{key}, using a plain one; "
             f"remove the duplicates and restart to enforce uniqueness: {e}"
@@ -108,7 +108,9 @@ async def _ensure_unique_index(collection: AsyncIOMotorCollection, key: str) -> 
 
 async def ensure_channel_indexes(collection: AsyncIOMotorCollection) -> None:
     await _ensure_unique_index(collection, "message_id")
-    await collection.create_index([("posted_at", DESCENDING)])
+    await collection.create_index(
+        [("posted_at", DESCENDING), ("message_id", DESCENDING)]
+    )
     await collection.create_index([("reply_to_msg_id", ASCENDING)])
     await collection.create_index([("grouped_id", ASCENDING)])
 
