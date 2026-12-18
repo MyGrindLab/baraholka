@@ -24,3 +24,4 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
 - API only accepts known channels (404 otherwise), matches search text literally, and restricts CORS to `ALLOW_ORIGINS` in production (KAN-54)
 - `make check` passes again: backend type errors fixed; bot commands no longer crash on edited messages or inaccessible notification messages
+- The "По дату" filter includes the selected day, and both date filters use Dubai time (KAN-62)
