@@ -16,6 +16,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 
 ### Changed
 - Ad placeholders removed; posts now show in an even grid of equal-width cards (4 per row on wide screens, then 3, 2, 1), with cards in a row the same height
+- Search waits until you stop typing instead of sending a request per keystroke, and outdated results never replace newer ones (KAN-66)
 
 ### Fixed
 <!-- - The bug as the user experienced it, not the patch: `Login no longer crashes on an empty email ([#13](...), PROJ-124)` -->
