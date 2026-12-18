@@ -98,7 +98,7 @@ async def init_session():
         logger.error(f"Error during initialization: {e}", exc_info=True)
         sys.exit(1)
     finally:
-        client.disconnect()
+        await client.disconnect()  # type: ignore[misc]
 
 
 async def verify_session(session_string: str):
@@ -128,7 +128,7 @@ async def verify_session(session_string: str):
         logger.error(f"✗ Error verifying session: {e}")
         return False
     finally:
-        client.disconnect()
+        await client.disconnect()  # type: ignore[misc]
 
 
 async def main():
