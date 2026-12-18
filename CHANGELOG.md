@@ -14,6 +14,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Backend tests cover channels, message grouping, bot buttons and notification links, with no secrets or network needed (KAN-58)
 - Dark theme: a header toggle switches the UI (and embedded Telegram posts) to dark; follows the OS setting until you choose, and remembers your choice (KAN-69)
 - The bot stops sending notifications to users who blocked it, and resumes automatically if they message it again (KAN-70)
+- README and CLAUDE.md files describe Baraholka instead of the template it was forked from (KAN-65)
 
 ### Changed
 - Lint, type checks and tests must pass before a new version is built and deployed (KAN-60)
