@@ -799,6 +799,11 @@ class SubscriptionBot(metaclass=Singleton):
             keyword = await self._pop_keyword(user_id, data.removeprefix("kw_notif_"))
             if keyword is None:
                 # The button was already used, or the keyword was removed elsewhere
+                if isinstance(query.message, Message):
+                    await query.message.reply_text(
+                        "Вы уже отписались от этого ключевого слова.\n"
+                        "Ваши ключевые слова: /keywords"
+                    )
                 return
 
             # Show confirmation

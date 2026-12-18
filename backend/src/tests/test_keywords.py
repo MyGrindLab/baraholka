@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from telegram import Message
 
 from src.core.keywords import find_keyword, keyword_id
 from src.infrastructure.mongo import MongoDBRepository
@@ -91,6 +92,19 @@ async def test_long_keyword_can_be_removed_from_a_notification(db, bot, service)
     assert len(data.encode()) <= TELEGRAM_CALLBACK_LIMIT
 
     await bot.handle_callback(button_update(data), SimpleNamespace())
+    assert await bot.mongo.get_user_keywords(1) == ["диван"]
+
+
+async def test_used_notification_button_says_so(db, bot):
+    await add_user(db, keywords=["диван"])
+    update = button_update(f"kw_notif_{keyword_id('iphone')}")
+    update.callback_query.message = AsyncMock(spec=Message)
+
+    await bot.handle_callback(update, SimpleNamespace())
+
+    update.callback_query.answer.assert_awaited_once()
+    (text,) = update.callback_query.message.reply_text.await_args.args
+    assert "уже отписались" in text
     assert await bot.mongo.get_user_keywords(1) == ["диван"]
 
 
