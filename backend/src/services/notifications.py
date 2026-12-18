@@ -1,12 +1,14 @@
 import asyncio
+from html import escape
 
 from pycommontools.configs.logging import setup_logger
 from pycommontools.resources.singleton import Singleton
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import Forbidden, TelegramError
 
+from src.core.keywords import MIN_PREFIX_LENGTH, keyword_id, tokenize
 from src.core.settings import settings
-from src.infrastructure.mongo import MongoDBRepository
+from src.infrastructure.mongo import MongoDBRepository, normalize_keyword
 
 logger = setup_logger("notifications")
 
@@ -45,13 +47,16 @@ class NotificationService(metaclass=Singleton):
             logger.error(f"Failed to send notification to user {user_id}: {e}")
             return False
 
-    async def notify_new_item(self, item: dict) -> None:
+    async def notify_new_item(self, item: dict) -> set[int]:
+        """Send category notifications and return the ids of the users who got one."""
         classifications = item.get("classifications", {})
         link = item.get("tg_link", "")
         channel_name = item.get("channel_name", "")
 
+        notified: set[int] = set()
+
         if not classifications:
-            return
+            return notified
 
         all_subscribers = set()
         notification_pairs = []
@@ -77,10 +82,9 @@ class NotificationService(metaclass=Singleton):
                 f"No subscribers for item {item.get('message_id')} "
                 f"with classifications: {classifications}"
             )
-            return
+            return notified
 
         public_link = self._convert_to_public_link(link, channel_name)
-        success_count = 0
 
         for user_id in all_subscribers:
             notification_text = self._format_notification_multi(
@@ -93,30 +97,34 @@ class NotificationService(metaclass=Singleton):
             )
 
             if success:
-                success_count += 1
+                notified.add(user_id)
 
             await asyncio.sleep(0.1)
 
         logger.info(
-            f"Category notifications sent: {success_count}/{len(all_subscribers)} "
+            f"Category notifications sent: {len(notified)}/{len(all_subscribers)} "
             f"for {classifications} in channel {channel_name}"
         )
 
-    async def notify_keyword_subscribers(self, item: dict) -> None:
-        """Send keyword-based notifications (parallel to category notifications)."""
+        return notified
+
+    async def notify_keyword_subscribers(
+        self, item: dict, already_notified: set[int] | None = None
+    ) -> None:
+        """Send keyword notifications, except to users already told about the item."""
         text = item.get("text", "")
         link = item.get("tg_link", "")
+        channel_name = item.get("channel_name", "")
 
         if not text:
             return
 
-        # Get all users with keyword subscriptions
-        subscribers = await self.mongo.get_all_keyword_subscribers()
+        subscribers = await self.mongo.get_all_keyword_subscribers(channel_name)
 
         if not subscribers:
             return
 
-        public_link = self._convert_to_public_link(link)
+        public_link = self._convert_to_public_link(link, channel_name)
         success_count = 0
 
         for subscriber in subscribers:
@@ -126,12 +134,15 @@ class NotificationService(metaclass=Singleton):
             if not user_id or not keywords:
                 continue
 
+            if already_notified and user_id in already_notified:
+                continue
+
             # Check if any keywords match
             matched_keywords = self._match_keywords(text, keywords)
 
             if matched_keywords:
                 notification_text = self._format_notification(
-                    ",".join(matched_keywords), "", public_link
+                    ", ".join(matched_keywords), "", public_link
                 )
                 keyboard = self._create_keyword_unsubscribe_keyboard(matched_keywords)
 
@@ -153,9 +164,8 @@ class NotificationService(metaclass=Singleton):
     async def notify_new_items_batch(self, items: list[dict]) -> None:
         for item in items:
             try:
-                # Send both category and keyword notifications in parallel
-                await self.notify_new_item(item)
-                await self.notify_keyword_subscribers(item)
+                notified = await self.notify_new_item(item)
+                await self.notify_keyword_subscribers(item, notified)
             except Exception as e:
                 logger.error(
                     f"Error sending notification for item {item.get('message_id')}: {e}"
@@ -176,21 +186,30 @@ class NotificationService(metaclass=Singleton):
         return private_link
 
     def _match_keywords(self, text: str, keywords: list[str]) -> list[str]:
-        """Match keywords in text using stemming for better matching."""
-        from src.infrastructure.mongo import normalize_keyword
+        """Return the keywords whose words appear in the text, in order, side by side.
 
-        text_lower = text.lower()
-        # Split text into words and normalize them
-        text_words = text_lower.split()
-        text_stems = {normalize_keyword(word) for word in text_words}
+        Words are compared by stem; longer stems also match the start of a word.
+        """
+        words = [(word, normalize_keyword(word)) for word in tokenize(text)]
+
+        def word_matches(stem: str, word: str, word_stem: str) -> bool:
+            return stem == word_stem or (
+                len(stem) >= MIN_PREFIX_LENGTH and word.startswith(stem)
+            )
+
+        def phrase_matches(stems: list[str]) -> bool:
+            return any(
+                all(
+                    word_matches(stem, *word)
+                    for stem, word in zip(stems, words[start:], strict=False)
+                )
+                for start in range(len(words) - len(stems) + 1)
+            )
 
         matched = []
         for keyword in keywords:
-            keyword_stem = normalize_keyword(keyword)
-            # Check if keyword stem matches any word stem in text
-            if keyword_stem in text_stems or any(
-                keyword_stem in word for word in text_words
-            ):
+            stems = [normalize_keyword(word) for word in tokenize(keyword)]
+            if stems and phrase_matches(stems):
                 matched.append(keyword)
 
         return matched
@@ -201,32 +220,32 @@ class NotificationService(metaclass=Singleton):
         message = "🔔 <b>Новое объявление</b>\n\n"
 
         for category, subcategory in pairs:
-            message += f"📁 <b>{category}:</b> {subcategory}\n"
+            message += f"📁 <b>{escape(category)}:</b> {escape(subcategory)}\n"
 
         message += "\n"
 
         if link:
-            message += f"{link}\n\n"
+            message += f"{escape(link)}\n\n"
 
         if channel_name:
-            channel_link = f"https://t.me/{channel_name}"
+            channel = escape(channel_name)
             message += (
-                f"📡 <b>Канал:</b> <a href='{channel_link}'>{channel_name}</a>\n\n"
+                f"📡 <b>Канал:</b> <a href='https://t.me/{channel}'>{channel}</a>\n\n"
             )
 
         return message
 
     def _format_notification(self, category: str, subcategory: str, link: str) -> str:
         message = "🔔 <b>Новое объявление</b>\n\n"
-        message += f"📁 <b>{category}</b>"
+        message += f"📁 <b>{escape(category)}</b>"
 
         if subcategory:
-            message += f"\n   └ {subcategory}"
+            message += f"\n   └ {escape(subcategory)}"
 
         message += "\n\n"
 
         if link:
-            message += f"{link}"
+            message += escape(link)
 
         return message
 
@@ -261,16 +280,14 @@ class NotificationService(metaclass=Singleton):
         """Create keyboard with unsubscribe buttons for matched keywords."""
         keyboard = []
 
-        # Add button for first matched keyword (Telegram has callback_data limit)
+        # Only the first matched keyword gets a button
         if matched_keywords:
             keyword = matched_keywords[0]
-            # Limit keyword length in callback_data (max 64 bytes)
-            safe_keyword = keyword[:30]
             keyboard.append(
                 [
                     InlineKeyboardButton(
                         f"🔕 Отписаться от: {keyword}",
-                        callback_data=f"kw_notif_{safe_keyword}",
+                        callback_data=f"kw_notif_{keyword_id(keyword)}",
                     )
                 ]
             )

@@ -1,3 +1,5 @@
+from html import escape
+
 from pycommontools.configs.logging import setup_logger
 from pycommontools.resources.singleton import Singleton
 from telegram import (
@@ -21,6 +23,13 @@ from telegram.ext import (
 )
 
 from src.core.categories import CATEGORIES
+from src.core.keywords import (
+    MAX_KEYWORD_LENGTH,
+    MIN_KEYWORD_LENGTH,
+    find_keyword,
+    keyword_id,
+    tokenize,
+)
 from src.core.settings import settings
 from src.infrastructure.mongo import MongoDBRepository
 from src.services.channels import ChannelService
@@ -68,7 +77,7 @@ class SubscriptionBot(metaclass=Singleton):
         await self.mongo.ensure_user(user.id, user.username or user.first_name)
 
         welcome_text = (
-            f"👋 Привет, {user.first_name}!\n\n"
+            f"👋 Привет, {escape(user.first_name)}!\n\n"
             "Я бот для уведомлений о новых объявлениях на Baraholka Dubai.\n\n"
             "🌐 Просматривайте все объявления на <a href='https://baraholka.org'>baraholka.org</a>\n\n"
             "Используйте кнопки меню ниже или команды:\n"
@@ -350,21 +359,21 @@ class SubscriptionBot(metaclass=Singleton):
                 text += "📁 <b>Категории:</b>\n"
                 for category, subcategories in user_subscriptions.items():
                     if subcategories:
-                        text += f"  • {category}:\n"
+                        text += f"  • {escape(category)}:\n"
                         for subcategory in subcategories:
-                            text += f"    - {subcategory}\n"
+                            text += f"    - {escape(subcategory)}\n"
                 text += "\n"
 
             if has_keywords:
                 text += f"🔑 <b>Ключевые слова ({len(keywords)}):</b>\n"
                 for kw in keywords:
-                    text += f"  • {kw}\n"
+                    text += f"  • {escape(kw)}\n"
                 text += "\n"
 
             if has_channels:
                 text += f"📡 <b>Каналы ({len(channels)}):</b>\n"
                 for ch in channels:
-                    text += f"  • {ch}\n"
+                    text += f"  • {escape(ch)}\n"
             else:
                 text += "📡 <b>Каналы:</b> Все каналы\n"
 
@@ -388,7 +397,8 @@ class SubscriptionBot(metaclass=Singleton):
                 keyboard.append(
                     [
                         InlineKeyboardButton(
-                            f"❌ {keyword}", callback_data=f"kw_remove_{keyword}"
+                            f"❌ {keyword}",
+                            callback_data=f"kw_remove_{keyword_id(keyword)}",
                         )
                     ]
                 )
@@ -410,7 +420,7 @@ class SubscriptionBot(metaclass=Singleton):
         if keywords:
             text += f"📝 Ваши ключевые слова ({len(keywords)}):\n"
             for kw in keywords:
-                text += f"  • {kw}\n"
+                text += f"  • {escape(kw)}\n"
             text += "\nНажмите на слово, чтобы удалить его."
         else:
             text += "У вас пока нет ключевых слов.\n"
@@ -491,7 +501,7 @@ class SubscriptionBot(metaclass=Singleton):
         if user_channels:
             text += f"📝 Вы подписаны на каналы ({len(user_channels)}):\n"
             for ch in user_channels:
-                text += f"  • {ch}\n"
+                text += f"  • {escape(ch)}\n"
             text += "\n"
         else:
             text += (
@@ -529,16 +539,18 @@ class SubscriptionBot(metaclass=Singleton):
         if user_data is not None and user_data.get("awaiting_keyword"):
             keyword = text.lower().strip()
 
-            # Validate keyword (не пустое, не слишком длинное)
-            if not keyword:
+            # Считаем только буквы и цифры: по остальным символам поиск не работает
+            if len("".join(tokenize(keyword))) < MIN_KEYWORD_LENGTH:
                 await update.message.reply_text(
-                    "❌ Ключевое слово не может быть пустым. Попробуйте снова."
+                    "❌ Ключевое слово слишком короткое "
+                    f"(минимум {MIN_KEYWORD_LENGTH} буквы или цифры). Попробуйте снова."
                 )
                 return
 
-            if len(keyword) > 50:
+            if len(keyword) > MAX_KEYWORD_LENGTH:
                 await update.message.reply_text(
-                    "❌ Ключевое слово слишком длинное (максимум 50 символов)."
+                    "❌ Ключевое слово слишком длинное "
+                    f"(максимум {MAX_KEYWORD_LENGTH} символов)."
                 )
                 return
 
@@ -547,7 +559,7 @@ class SubscriptionBot(metaclass=Singleton):
             user_data["awaiting_keyword"] = False
 
             await update.message.reply_text(
-                f"✅ Ключевое слово добавлено: <b>{keyword}</b>",
+                f"✅ Ключевое слово добавлено: <b>{escape(keyword)}</b>",
                 parse_mode="HTML",
             )
 
@@ -576,6 +588,13 @@ class SubscriptionBot(metaclass=Singleton):
             await update.message.reply_text(
                 response, reply_markup=get_main_menu_keyboard()
             )
+
+    async def _pop_keyword(self, user_id: int, token: str) -> str | None:
+        """Remove the keyword a button refers to and return it, if it still exists."""
+        keyword = find_keyword(token, await self.mongo.get_user_keywords(user_id))
+        if keyword is not None:
+            await self.mongo.remove_keyword(user_id, keyword)
+        return keyword
 
     async def handle_callback(self, update: Update, context: ContextTypes.DEFAULT_TYPE):
         """Обработка нажатий на inline кнопки."""
@@ -731,19 +750,21 @@ class SubscriptionBot(metaclass=Singleton):
                     if user_subscriptions:
                         text = (
                             "✅ Вы отписались от: "
-                            f"<b>{notif_category}</b> → {notif_subcategory}\n\n"
+                            f"<b>{escape(notif_category)}</b> → "
+                            f"{escape(notif_subcategory)}\n\n"
                             "📋 Ваши текущие подписки:\n\n"
                         )
                         for cat, subcats in user_subscriptions.items():
                             if subcats:
-                                text += f"📁 <b>{cat}</b>:\n"
+                                text += f"📁 <b>{escape(cat)}</b>:\n"
                                 for subcat in subcats:
-                                    text += f"  • {subcat}\n"
+                                    text += f"  • {escape(subcat)}\n"
                                 text += "\n"
                     else:
                         text = (
                             "✅ Вы отписались от: "
-                            f"<b>{notif_category}</b> → {notif_subcategory}\n\n"
+                            f"<b>{escape(notif_category)}</b> → "
+                            f"{escape(notif_subcategory)}\n\n"
                             "У вас больше нет активных подписок.\n"
                             "Используйте /subscribe для новых подписок."
                         )
@@ -767,16 +788,23 @@ class SubscriptionBot(metaclass=Singleton):
 
         elif data.startswith("kw_remove_"):
             # Remove keyword from management UI
-            keyword = data.replace("kw_remove_", "")
-            await self.mongo.remove_keyword(user_id, keyword)
-            await query.answer(f"✅ Удалено: {keyword}", show_alert=False)
+            keyword = await self._pop_keyword(user_id, data.removeprefix("kw_remove_"))
+            if keyword:
+                await query.answer(f"✅ Удалено: {keyword}", show_alert=False)
             # Refresh keywords list
             await self.manage_keywords(update, context)
 
         elif data.startswith("kw_notif_"):
             # Remove keyword from notification
-            keyword = data.replace("kw_notif_", "")
-            await self.mongo.remove_keyword(user_id, keyword)
+            keyword = await self._pop_keyword(user_id, data.removeprefix("kw_notif_"))
+            if keyword is None:
+                # The button was already used, or the keyword was removed elsewhere
+                if isinstance(query.message, Message):
+                    await query.message.reply_text(
+                        "Вы уже отписались от этого ключевого слова.\n"
+                        "Ваши ключевые слова: /keywords"
+                    )
+                return
 
             # Show confirmation
             await query.answer("✅ Отписка выполнена", show_alert=False)
@@ -787,14 +815,16 @@ class SubscriptionBot(metaclass=Singleton):
             # Format message with updated keywords list
             if keywords:
                 text = (
-                    f"✅ Вы отписались от ключевого слова: <b>{keyword}</b>\n\n"
+                    "✅ Вы отписались от ключевого слова: "
+                    f"<b>{escape(keyword)}</b>\n\n"
                     f"🔑 Ваши оставшиеся ключевые слова ({len(keywords)}):\n"
                 )
                 for kw in keywords:
-                    text += f"  • {kw}\n"
+                    text += f"  • {escape(kw)}\n"
             else:
                 text = (
-                    f"✅ Вы отписались от ключевого слова: <b>{keyword}</b>\n\n"
+                    "✅ Вы отписались от ключевого слова: "
+                    f"<b>{escape(keyword)}</b>\n\n"
                     "У вас больше нет ключевых слов.\n"
                     "Используйте /keywords для добавления новых."
                 )
@@ -843,7 +873,7 @@ class SubscriptionBot(metaclass=Singleton):
             if user_channels:
                 text = f"✅ Вы подписаны на {len(user_channels)} каналов:\n\n"
                 for ch in user_channels:
-                    text += f"  • {ch}\n"
+                    text += f"  • {escape(ch)}\n"
                 text += "\nВы будете получать уведомления только от выбранных каналов!"
             else:
                 text = (
