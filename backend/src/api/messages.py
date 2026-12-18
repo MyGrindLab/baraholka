@@ -1,4 +1,5 @@
 import re
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
@@ -17,6 +18,13 @@ logger = setup_logger("api.messages")
 
 
 router = APIRouter()
+
+# The ads and their audience are in Dubai, which has no daylight saving time.
+DUBAI_TZ = timezone(timedelta(hours=4))
+
+
+def day_start(day: date) -> datetime:
+    return datetime.combine(day, time.min, tzinfo=DUBAI_TZ)
 
 
 async def ensure_channel(name: str) -> None:
@@ -47,9 +55,9 @@ async def get_items(
         date_query = {}
 
         if params.date_from:
-            date_query["$gte"] = params.date_from
+            date_query["$gte"] = day_start(params.date_from)
         if params.date_to:
-            date_query["$lte"] = params.date_to
+            date_query["$lt"] = day_start(params.date_to) + timedelta(days=1)
 
         query["posted_at"] = date_query
 
