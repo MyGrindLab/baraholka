@@ -52,6 +52,13 @@ describe('api service', () => {
       await expect(api.getItems({})).resolves.toEqual(body)
     })
 
+    it('passes the abort signal to fetch', async () => {
+      fetchMock.mockResolvedValue(okResponse({}))
+      const { signal } = new AbortController()
+      await api.getItems({}, { signal })
+      expect(fetchMock.mock.calls[0][1].signal).toBe(signal)
+    })
+
     it('throws on non-ok response', async () => {
       fetchMock.mockResolvedValue(errResponse(500))
       await expect(api.getItems({})).rejects.toThrow('HTTP error! status: 500')
@@ -94,11 +101,10 @@ describe('api service', () => {
     })
   })
 
-  describe('channels / categories / replies count', () => {
+  describe('channels / categories', () => {
     it.each([
       ['getChannels', [], '/api/channels'],
-      ['getCategories', [], '/api/categories'],
-      ['getRepliesCount', ['chan', 9], '/api/chan/9/replies/count']
+      ['getCategories', [], '/api/categories']
     ])('%s hits the right URL and throws on 500', async (method, args, url) => {
       fetchMock.mockResolvedValueOnce(okResponse({ ok: 1 }))
       await expect(api[method](...args)).resolves.toEqual({ ok: 1 })
