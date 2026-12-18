@@ -18,8 +18,8 @@ logger = setup_logger("classify_messages", level="INFO")
 def compress_and_resize_image(
     image_bytes: bytes, max_size: int = 800, quality: int = 50
 ) -> bytes:
-    with Image.open(io.BytesIO(image_bytes)) as img:
-        img = img.convert("RGB")
+    with Image.open(io.BytesIO(image_bytes)) as source:
+        img = source.convert("RGB")
         img.thumbnail((max_size, max_size))
         buffer = io.BytesIO()
         img.save(buffer, format="JPEG", quality=quality)
