@@ -27,7 +27,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     # The venv is fixed at build time; `uv run` must never re-sync or hit the network.
     UV_NO_SYNC=1
 
-RUN uv sync --frozen --no-cache --extra dev --no-install-project
+# --locked: fail when uv.lock is out of sync with pyproject.toml.
+RUN uv sync --locked --no-cache --extra dev --no-install-project
 COPY backend /app/
 
 CMD ["uv", "run", "pytest"]
