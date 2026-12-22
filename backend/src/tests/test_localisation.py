@@ -44,12 +44,19 @@ def service(db, monkeypatch) -> NotificationService:
 
 @pytest.fixture
 def openai(monkeypatch) -> AsyncMock:
-    """Mocked OpenAI: classifies JSON-mode requests, translates the others."""
+    """Mocked OpenAI: classifies requests with a schema, translates the others."""
 
     async def create(**kwargs):
         system = kwargs["messages"][0]["content"]
         if "response_format" in kwargs:
-            content = json.dumps(SOFA)
+            content = json.dumps(
+                {
+                    "categories": [
+                        {"category": category, "subcategories": subcategories}
+                        for category, subcategories in SOFA.items()
+                    ]
+                }
+            )
         else:
             content = (
                 "Selling a sofa" if "into natural English" in system else "Продам диван"
@@ -233,6 +240,7 @@ async def test_ads_are_translated_into_the_other_language(openai, text, directio
     assert direction in system["content"]
     assert user["content"] == text
     assert openai.await_args.kwargs["model"] == settings.openai_translation_model
+    assert openai.await_args.kwargs["extra_body"] == {"reasoning_effort": "none"}
 
 
 async def test_translate_button_is_for_readers_of_the_other_language(db, service):

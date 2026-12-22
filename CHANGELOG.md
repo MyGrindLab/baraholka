@@ -23,6 +23,7 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Lint, type checks and tests must pass before a new version is built and deployed (KAN-60)
 - Ad placeholders removed; posts now show in an even grid of equal-width cards (4 per row on wide screens, then 3, 2, 1), with cards in a row the same height
 - Search waits until you stop typing instead of sending a request per keystroke, and outdated results never replace newer ones (KAN-66)
+- Ads are classified with OpenAI's `gpt-6-luna`, because the previous model shuts down on 14 January 2027
 
 ### Security
 - Dependencies with known vulnerabilities are updated in the backend and frontend, and deploy workflows run with read-only permissions by default
