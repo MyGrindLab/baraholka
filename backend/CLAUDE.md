@@ -25,7 +25,7 @@ One Python 3.13 process that runs three things: the HTTP API, the Telegram chann
 - `users`: bot users with `subscriptions` (`{category: [subcategory]}`), `keywords`, `channels` (empty = all), `language` (missing = Russian) and `blocked_at`.
 - Categories are stored by their Russian name everywhere; `CATEGORY_NAMES_EN` is for display only.
 - `text_en` / `text_ru`: a Russian ad's English translation, or an English ad's Russian one. Missing if it failed, or if the ad is older and nobody has asked for it yet.
-- `translations`: every translated text, by the hash of the original, so reposts are free.
+- `translations`: every translated text, by the hash of the original, so reposts are free. `translation_usage`: paid translations per day that readers asked for.
 - An ad with empty `classifications` is hidden from the feed.
 
 ## Commands (from the repo root)
@@ -43,6 +43,7 @@ Set in `infrastructure/backend/.env` (template: `.env.example` next to it).
 | `TELEGRAM_BOT_TOKEN` | the notification bot. **Secret**; the app doesn't start without it |
 | `OPENAI_API_KEY` | classification. **Secret** |
 | `OPENAI_MODEL`, `OPENAI_TRANSLATION_MODEL` | models for classification (default `gpt-4.1-mini`) and for translation (default `gpt-4o-mini`, cheaper) |
+| `ON_DEMAND_TRANSLATIONS_PER_DAY` | limit on paid translations started by the Translate button, on the site and in the bot together (default 500); new ads don't count |
 | `MONGO_URL`, `MONGO_DB_NAME` | database connection |
 | `SCHEDULER_INTERVAL_SECONDS` | pause between monitor runs (default 100) |
 | `MESSAGES_BATCH_SIZE` | messages per channel per run (default 100) |

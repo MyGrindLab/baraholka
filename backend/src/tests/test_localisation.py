@@ -326,6 +326,25 @@ def test_ad_without_words_is_404_and_costs_nothing(seeded_db, client, openai):
     openai.assert_not_awaited()
 
 
+def test_paid_translations_on_request_are_limited(
+    seeded_db, client, openai, monkeypatch
+):
+    monkeypatch.setattr(settings, "on_demand_translations_per_day", 1)
+    assert client.post("/api/chan_a/1/translation").status_code == 200
+    assert client.post("/api/chan_a/2/translation").status_code == 429
+    # Saved translations stay available.
+    assert client.post("/api/chan_a/1/translation").status_code == 200
+    assert openai.await_count == 1
+
+
+async def test_new_ads_are_translated_when_readers_hit_the_limit(
+    db, channel_monitor, openai, monkeypatch
+):
+    monkeypatch.setattr(settings, "on_demand_translations_per_day", 0)
+    await ingest(channel_monitor, "Диван")
+    assert (await db["chan"].find_one({}))["text_en"] == "Selling a sofa"
+
+
 def test_failed_translation_is_502_and_can_be_retried(seeded_db, client, openai):
     working = openai.side_effect
     openai.side_effect = TimeoutError

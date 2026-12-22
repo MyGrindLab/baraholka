@@ -14,7 +14,7 @@ from src.schemas.message import (
 from src.schemas.pagination import PaginatedResponse
 from src.services.channels import ChannelService
 from src.services.messages import find_feed_page, get_all_replies
-from src.services.translations import get_translation
+from src.services.translations import TranslationLimitReached, get_translation
 
 logger = setup_logger("api.messages")
 
@@ -126,6 +126,11 @@ async def translate_item(channel: str, message_id: int) -> Translation:
 
     try:
         text = await get_translation(MongoDBRepository().db, channel, message_id)
+    except TranslationLimitReached as e:
+        logger.warning("The daily limit of on-demand translations is reached")
+        raise HTTPException(
+            status_code=429, detail="Too many translations today"
+        ) from e
     except Exception as e:
         logger.exception(f"Failed to translate {channel}/{message_id}: {e}")
         raise HTTPException(status_code=502, detail="Translation failed") from e
