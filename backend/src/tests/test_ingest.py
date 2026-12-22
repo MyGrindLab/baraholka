@@ -7,11 +7,21 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from src.core.categories import CATEGORIES
 from src.infrastructure.mongo import MongoDBRepository
 from src.services import chatgpt, monitor
 from src.services.monitor import ChannelMonitor
 
 VALID = {"Транспорт": ["Велосипеды и самокаты"]}
+
+
+def categories(classifications: dict) -> str:
+    """The model's reply for these classifications."""
+    items = [
+        {"category": category, "subcategories": subcategories}
+        for category, subcategories in classifications.items()
+    ]
+    return json.dumps({"categories": items})
 
 
 def reply(content: str | None) -> SimpleNamespace:
@@ -24,7 +34,7 @@ def reply(content: str | None) -> SimpleNamespace:
 @pytest.fixture
 def openai(monkeypatch) -> AsyncMock:
     """Mocked OpenAI `chat.completions.create`."""
-    create = AsyncMock(return_value=reply(json.dumps(VALID)))
+    create = AsyncMock(return_value=reply(categories(VALID)))
     chat = SimpleNamespace(completions=SimpleNamespace(create=create))
     monkeypatch.setattr(chatgpt, "client", SimpleNamespace(chat=chat))
     return create
@@ -85,17 +95,18 @@ def notified_ids(notify: AsyncMock) -> list[int]:
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
-        (json.dumps(VALID), VALID),
-        (f"```json\n{json.dumps(VALID)}\n```", VALID),
-        (f"```\n{json.dumps(VALID)}\n```", VALID),
+        (categories(VALID), VALID),
+        (f"```json\n{categories(VALID)}\n```", VALID),
+        (f"```\n{categories(VALID)}\n```", VALID),
         ("not json", {}),
         ("[]", {}),
         ("null", {}),
         (None, {}),
-        ('{"categories": [], "subcategories": []}', {}),
-        (json.dumps(VALID | {"Выдумка": ["x"]}), VALID),
-        ('{"Транспорт": ["Велосипеды и самокаты", "Выдумка"]}', VALID),
-        ('{"Транспорт": "Велосипеды и самокаты"}', {"Транспорт": []}),
+        (categories({}), {}),
+        ('{"categories": ["Транспорт", {}, {"category": []}]}', {}),
+        (categories(VALID | {"Выдумка": ["x"]}), VALID),
+        (categories({"Транспорт": ["Велосипеды и самокаты", "Выдумка"]}), VALID),
+        (categories({"Транспорт": "Велосипеды и самокаты"}), {"Транспорт": []}),
     ],
 )
 async def test_classify_ad_returns_only_known_categories(openai, content, expected):
@@ -103,12 +114,21 @@ async def test_classify_ad_returns_only_known_categories(openai, content, expect
     assert await chatgpt.classify_ad("text", []) == (expected, 3, 2)
 
 
-async def test_classify_ad_requests_json_mode(openai):
+async def test_classify_ad_allows_only_real_categories(openai):
     await chatgpt.classify_ad("text", [])
     kwargs = openai.await_args.kwargs
-    assert kwargs["response_format"] == {"type": "json_object"}
-    # OpenAI rejects json_object requests whose prompt never says "JSON".
-    assert "JSON" in kwargs["messages"][0]["content"]
+    assert kwargs["extra_body"] == {"reasoning_effort": "none"}
+
+    json_schema = kwargs["response_format"]["json_schema"]
+    assert json_schema["strict"] is True
+    options = json_schema["schema"]["properties"]["categories"]["items"]["anyOf"]
+    allowed = {
+        option["properties"]["category"]["enum"][0]: option["properties"][
+            "subcategories"
+        ]["items"]["enum"]
+        for option in options
+    }
+    assert allowed == CATEGORIES
 
 
 # ---- AC2: exactly once -----------------------------------------------------
@@ -137,10 +157,8 @@ async def test_album_is_one_item_and_skipped_when_already_saved(
 # ---- AC3: one failure doesn't lose the batch -------------------------------
 
 
-async def test_failed_call_does_not_stop_the_batch(
-    db, channel_monitor, openai, notify
-):
-    ok = reply(json.dumps(VALID))
+async def test_failed_call_does_not_stop_the_batch(db, channel_monitor, openai, notify):
+    ok = reply(categories(VALID))
     openai.side_effect = [ok, TimeoutError("openai"), ok]
 
     await run(
@@ -163,7 +181,7 @@ async def test_interrupted_run_keeps_finished_items_and_resumes_after_them(
     class Cancelled(BaseException):
         """Stands in for the CancelledError raised by the 5 minute run timeout."""
 
-    openai.side_effect = [reply(json.dumps(VALID)), Cancelled()]
+    openai.side_effect = [reply(categories(VALID)), Cancelled()]
 
     # The reply (3) is newer than the ad being classified (2): saving it early
     # would make the next run skip ad 2.
@@ -257,7 +275,7 @@ async def test_retries_stop_at_the_first_failure_and_rotate(
 ):
     await add_failed(db, 1)
     await add_failed(db, 2)
-    ok = reply(json.dumps(VALID))
+    ok = reply(categories(VALID))
     openai.side_effect = [TimeoutError("openai"), ok, TimeoutError("openai")]
 
     await run(channel_monitor, [])
@@ -276,7 +294,7 @@ async def test_failed_retry_does_not_hold_up_new_messages(
     db, channel_monitor, openai, telegram
 ):
     await add_failed(db, 1)
-    openai.side_effect = [TimeoutError("openai"), reply(json.dumps(VALID))]
+    openai.side_effect = [TimeoutError("openai"), reply(categories(VALID))]
 
     await run(channel_monitor, [message(2)])
 

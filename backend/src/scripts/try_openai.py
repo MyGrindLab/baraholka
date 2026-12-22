@@ -1,9 +1,12 @@
-"""Manual check: translate made-up ads with the real model. Needs only OpenAI."""
+"""Manual check: classify and translate made-up ads with the real models.
+
+Needs only OpenAI. Photos are not covered.
+"""
 
 import asyncio
 
 from src.core.i18n import text_language
-from src.services.chatgpt import translate_ad
+from src.services.chatgpt import classify_ad, translate_ad
 
 ADS = [
     "Продам диван ИКЕА, б/у 1 год, состояние отличное 🛋\nЦена 450 AED, торг\n"
@@ -20,11 +23,14 @@ ADS = [
 
 
 async def main() -> None:
-    results = await asyncio.gather(
+    classified = await asyncio.gather(
+        *(classify_ad(ad, []) for ad in ADS), return_exceptions=True
+    )
+    translated = await asyncio.gather(
         *(translate_ad(ad) for ad in ADS), return_exceptions=True
     )
-    for ad, result in zip(ADS, results, strict=True):
-        print(f"[{text_language(ad)}] {ad}\n--> {result!s}\n")
+    for ad, categories, translation in zip(ADS, classified, translated, strict=True):
+        print(f"[{text_language(ad)}] {ad}\n--> {categories!s}\n--> {translation!s}\n")
 
 
 if __name__ == "__main__":

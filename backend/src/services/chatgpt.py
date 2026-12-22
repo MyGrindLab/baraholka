@@ -7,6 +7,7 @@ from openai.types.chat import (
     ChatCompletionContentPartParam,
     ChatCompletionMessageParam,
 )
+from openai.types.shared_params import ResponseFormatJSONSchema
 from pycommontools.configs.logging import setup_logger
 
 from src.core.categories import CATEGORIES
@@ -20,10 +21,54 @@ logger = setup_logger("chatgpt")
 client = AsyncOpenAI(api_key=settings.openai_api_key, timeout=20, max_retries=2)
 
 
+# Reasoning is on by default, and would add cost and delay to these simple tasks.
+# In `extra_body` because this SDK version doesn't know the value "none" yet.
+NO_REASONING = {"reasoning_effort": "none"}
+
+# Lets the model answer only with existing categories and their own subcategories.
+CLASSIFICATION_FORMAT: ResponseFormatJSONSchema = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "classification",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "categories": {
+                    "type": "array",
+                    "items": {
+                        "anyOf": [
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "category": {"type": "string", "enum": [category]},
+                                    "subcategories": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "enum": subcategories,
+                                        },
+                                    },
+                                },
+                                "required": ["category", "subcategories"],
+                                "additionalProperties": False,
+                            }
+                            for category, subcategories in CATEGORIES.items()
+                        ]
+                    },
+                }
+            },
+            "required": ["categories"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
 def parse_classifications(content: str) -> dict[str, list[str]]:
     """Parse the model reply, keeping only known categories and subcategories.
 
-    Returns {} (unclassified, hidden from the feed) if the reply is not a JSON object.
+    Returns {} (unclassified, hidden from the feed) if the reply has another format.
     """
     content = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content)
 
@@ -33,17 +78,20 @@ def parse_classifications(content: str) -> dict[str, list[str]]:
         logger.error(f"Failed to parse JSON response: {content}")
         return {}
 
-    if not isinstance(parsed, dict):
-        logger.error(f"Expected a JSON object, got: {content}")
+    items = parsed.get("categories") if isinstance(parsed, dict) else None
+    if not isinstance(items, list):
+        logger.error(f"Expected a list of categories, got: {content}")
         return {}
 
     result: dict[str, list[str]] = {}
 
-    for category, subcategories in parsed.items():
-        if category not in CATEGORIES:
+    for item in items:
+        category = item.get("category") if isinstance(item, dict) else None
+        if not isinstance(category, str) or category not in CATEGORIES:
             logger.warning(f"Dropping unknown category: {category}")
             continue
 
+        subcategories = item.get("subcategories")
         if not isinstance(subcategories, list):
             subcategories = []
 
@@ -79,10 +127,11 @@ async def classify_ad(text: str, base64_images: list[str]) -> tuple[dict, int, i
                 "чем 1 супер точный и 1 не совсем точный). "
                 "Я передам тебе список доступных категорий и подкатегорий: "
                 f"{CATEGORIES}. Верни ответ в формате JSON: "
-                '{"<category_name1>": [<sub1>, ...], "<category_name2>": [...], ...}'
+                '{"categories": [{"category": "<category_name1>", '
+                '"subcategories": ["<sub1>", ...]}, ...]}. '
                 "Если ты понимаешь, что данное объявление содержит спам или "
                 "продвигает запрещённые товары или услуги, верни пустой "
-                "список категорий в формате: {}."
+                'список категорий: {"categories": []}.'
             ),
         },
         {
@@ -94,11 +143,12 @@ async def classify_ad(text: str, base64_images: list[str]) -> tuple[dict, int, i
     response = await client.chat.completions.create(
         model=settings.openai_model,
         messages=messages,
-        # Requires the word "JSON" to appear in the prompt.
-        response_format={"type": "json_object"},
+        response_format=CLASSIFICATION_FORMAT,
+        extra_body=NO_REASONING,
     )
 
-    response_content = response.choices[0].message.content or "{}"
+    # Empty if the model refuses to answer: the ad stays hidden, as spam does.
+    response_content = response.choices[0].message.content or '{"categories": []}'
 
     logger.debug(f"ChatGPT response: {response_content}")
 
@@ -143,6 +193,7 @@ async def translate_ad(text: str) -> str:
             },
             {"role": "user", "content": text},
         ],
+        extra_body=NO_REASONING,
         # Long ads take longer to write out than to classify.
         timeout=40,
     )
