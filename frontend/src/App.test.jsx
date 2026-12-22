@@ -9,6 +9,7 @@ vi.mock('./services/api', () => ({
   default: {
     getItems: vi.fn(),
     getCategories: vi.fn(),
+    getCategoryNames: vi.fn(),
     getChannels: vi.fn(),
     getReplies: vi.fn(),
     getBotConfig: vi.fn(() => ({ username: 'testbot' }))
@@ -43,6 +44,7 @@ describe('App', () => {
     vi.clearAllMocks()
     api.getBotConfig.mockReturnValue({ username: 'testbot' })
     api.getCategories.mockResolvedValue({ Электроника: ['Телефоны'], Мебель: ['Диваны'] })
+    api.getCategoryNames.mockResolvedValue({})
     api.getChannels.mockResolvedValue([{ name: 'chan_a' }, { name: 'chan_b' }])
     api.getItems.mockResolvedValue({ items, total_pages: 1 })
   })
@@ -216,6 +218,8 @@ describe('App', () => {
 
     render(<App />)
     const firstPost = await screen.findByText('chan_a/1')
+    // The observer is attached in an effect, which can run after the post appears
+    await waitFor(() => expect(scrollToEnd).toBeDefined())
     await act(async () => scrollToEnd())
 
     expect(postTexts()).toEqual(['chan_a/1', 'chan_a/2'])

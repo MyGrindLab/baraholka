@@ -44,6 +44,8 @@ def notify(monkeypatch) -> AsyncMock:
 @pytest.fixture
 def channel_monitor(db, openai, notify, monkeypatch) -> ChannelMonitor:
     monkeypatch.setattr(monitor.asyncio, "sleep", AsyncMock())
+    # Translation has its own tests; here only classification uses OpenAI.
+    monkeypatch.setattr(monitor, "translate_text", AsyncMock(return_value="перевод"))
     instance = ChannelMonitor()
     instance.mongo = MongoDBRepository(db)
     return instance

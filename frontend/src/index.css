@@ -233,6 +233,11 @@ body {
   transition: all 0.3s;
 }
 
+.language-toggle {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
 .theme-toggle:hover {
   background: rgba(var(--on-accent-rgb), 0.3);
   border-color: var(--on-accent);
@@ -414,6 +419,37 @@ body {
 
 .post-channel-section {
   background: var(--post-channel-gradient);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.translation-toggle {
+  background: rgba(var(--accent-rgb), 0.1);
+  color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.translation-toggle:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.translation-error {
+  width: 100%;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.translation-toggle:hover {
+  background: rgba(var(--accent-rgb), 0.2);
 }
 
 .channel-name {
@@ -440,6 +476,22 @@ body {
 
 .post-categories-section {
   background: var(--post-categories-gradient);
+}
+
+.post-translation-label {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin-bottom: 6px;
+}
+
+.post-translation-text {
+  color: var(--text);
+  font-size: 0.95rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 260px;
+  overflow-y: auto;
 }
 
 .category-line {

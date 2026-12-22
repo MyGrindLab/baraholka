@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import TelegramPost from './TelegramPost'
 import ThemeToggle from './ThemeToggle'
+import LanguageToggle from './LanguageToggle'
+import { TEXTS } from './i18n'
+import { useLanguage } from './useLanguage'
 import { useTheme } from './useTheme'
 import api from './services/api'
 
@@ -15,6 +18,8 @@ function App() {
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
   const [categories, setCategories] = useState({})
+  // English display names, keyed by the original name that filters use
+  const [categoryNames, setCategoryNames] = useState({})
   const [channels, setChannels] = useState([])
   // What is typed in the search box; filters.search follows it after a pause
   const [searchText, setSearchText] = useState('')
@@ -31,6 +36,9 @@ function App() {
   const requestRef = useRef(null)
   const botConfig = api.getBotConfig()
   const { theme, toggleTheme } = useTheme()
+  const { language, toggleLanguage } = useLanguage()
+  const t = TEXTS[language]
+  const categoryName = (name) => (language === 'en' && categoryNames[name]) || name
 
   // Load categories and channels on mount
   useEffect(() => {
@@ -47,6 +55,11 @@ function App() {
       }
     }
     loadInitialData()
+
+    // Separate, so that a failure only leaves the original names on screen
+    api.getCategoryNames()
+      .then(setCategoryNames)
+      .catch((err) => console.error('Error loading category names:', err))
   }, [])
 
   // Starting a request cancels the previous one, so a slow, outdated response
@@ -160,11 +173,11 @@ function App() {
 
   const currentChannel = channels.find(ch => ch.name === filters.channel)
   const pageTitle = filters.channel === 'all'
-    ? 'Барахолка Дубая'
-    : (currentChannel?.name || 'Барахолка')
+    ? t.title
+    : (currentChannel?.name || t.title)
   const pageDescription = filters.channel === 'all'
-    ? 'объявления из всех Telegram каналов Дубая'
-    : `Объявления из канала ${currentChannel?.name || ''}`
+    ? t.description
+    : t.channelDescription(currentChannel?.name || '')
 
   return (
     <>
@@ -182,9 +195,10 @@ function App() {
                 rel="noopener noreferrer"
                 className="subscribe-btn"
               >
-                🔔 Подписаться на уведомления
+                🔔 {t.subscribe}
               </a>
-              <ThemeToggle theme={theme} onToggle={toggleTheme} />
+              <LanguageToggle language={language} onToggle={toggleLanguage} />
+              <ThemeToggle theme={theme} onToggle={toggleTheme} language={language} />
             </div>
           </div>
         </div>
@@ -194,21 +208,21 @@ function App() {
         <div className="filters">
           <div className="filters-header">
             <div className="filters-title">
-              🔍 Фильтры поиска
+              🔍 {t.filters}
             </div>
             <button className="filters-reset" onClick={handleResetFilters}>
-              ✕ Сбросить
+              ✕ {t.reset}
             </button>
           </div>
           <div className="filter-row">
             <div className="filter-group">
-              <label htmlFor="channel">📡 Канал</label>
+              <label htmlFor="channel">📡 {t.channel}</label>
               <select
                 id="channel"
                 value={filters.channel}
                 onChange={(e) => handleFilterChange('channel', e.target.value)}
               >
-                <option value="all">Все каналы</option>
+                <option value="all">{t.allChannels}</option>
                 {channels.map((channel) => (
                   <option key={channel.name} value={channel.name}>
                     {channel.name}
@@ -218,11 +232,11 @@ function App() {
             </div>
 
             <div className="filter-group">
-              <label htmlFor="search">🔎 Поиск</label>
+              <label htmlFor="search">🔎 {t.search}</label>
               <input
                 id="search"
                 type="text"
-                placeholder="Поиск по тексту..."
+                placeholder={t.searchPlaceholder}
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
               />
@@ -231,40 +245,40 @@ function App() {
 
           <div className="filter-row">
             <div className="filter-group">
-              <label htmlFor="category">📁 Категория</label>
+              <label htmlFor="category">📁 {t.category}</label>
               <select
                 id="category"
                 value={filters.category}
                 onChange={(e) => handleFilterChange('category', e.target.value)}
               >
-                <option value="">Все категории</option>
+                <option value="">{t.allCategories}</option>
                 {Object.keys(categories).map((category) => (
                   <option key={category} value={category}>
-                    {category}
+                    {categoryName(category)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="filter-group">
-              <label htmlFor="subcategory">📂 Подкатегория</label>
+              <label htmlFor="subcategory">📂 {t.subcategory}</label>
               <select
                 id="subcategory"
                 value={filters.subcategory}
                 onChange={(e) => handleFilterChange('subcategory', e.target.value)}
                 disabled={!filters.category}
               >
-                <option value="">Все подкатегории</option>
+                <option value="">{t.allSubcategories}</option>
                 {availableSubcategories.map((subcategory) => (
                   <option key={subcategory} value={subcategory}>
-                    {subcategory}
+                    {categoryName(subcategory)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="filter-group">
-              <label htmlFor="dateFrom">📅 С даты</label>
+              <label htmlFor="dateFrom">📅 {t.dateFrom}</label>
               <input
                 id="dateFrom"
                 type="date"
@@ -274,7 +288,7 @@ function App() {
             </div>
 
             <div className="filter-group">
-              <label htmlFor="dateTo">📅 По дату</label>
+              <label htmlFor="dateTo">📅 {t.dateTo}</label>
               <input
                 id="dateTo"
                 type="date"
@@ -285,18 +299,18 @@ function App() {
           </div>
         </div>
 
-        {loading && <div className="loading">Загрузка...</div>}
+        {loading && <div className="loading">{t.loading}</div>}
 
         {error && (
           <div className="error">
-            <strong>Ошибка:</strong> {error}
+            <strong>{t.error}</strong> {error}
           </div>
         )}
 
         {!loading && !error && items.length === 0 && (
           <div className="no-results">
-            <h3>Ничего не найдено</h3>
-            <p>Попробуйте изменить параметры поиска</p>
+            <h3>{t.nothingFound}</h3>
+            <p>{t.nothingFoundHint}</p>
           </div>
         )}
 
@@ -311,6 +325,9 @@ function App() {
                   classifications={item.classifications}
                   hasReplies={item.is_has_replies}
                   theme={theme}
+                  language={language}
+                  textLanguage={item.text_language}
+                  categoryName={categoryName}
                 />
               ))}
             </div>
@@ -318,11 +335,11 @@ function App() {
             {/* Sentinel для бесконечного скролла */}
             <div ref={sentinelRef} className="scroll-sentinel">
               {loadingMore && (
-                <div className="loading">Загрузка...</div>
+                <div className="loading">{t.loading}</div>
               )}
               {!hasMore && (
                 <div className="all-loaded">
-                  ✓ Все посты загружены
+                  ✓ {t.allLoaded}
                 </div>
               )}
             </div>

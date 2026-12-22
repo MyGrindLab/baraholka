@@ -1,7 +1,8 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
+from src.core.i18n import text_language
 from src.schemas.pagination import PaginationParams
 
 
@@ -17,6 +18,16 @@ class MessageItem(BaseModel):
     reply_to_msg_id: int | None = None
     is_has_replies: bool = False
     is_reply: bool = False
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def text_language(self) -> str | None:
+        """ "ru", "en", or null if there are no words to translate."""
+        return text_language(self.text)
+
+
+class Translation(BaseModel):
+    text: str
 
 
 class MessagePaginationSearchParams(PaginationParams):
