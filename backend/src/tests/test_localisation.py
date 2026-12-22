@@ -337,6 +337,16 @@ def test_paid_translations_on_request_are_limited(
     assert openai.await_count == 1
 
 
+async def test_translate_button_past_the_limit(db, bot, openai, monkeypatch):
+    monkeypatch.setattr(settings, "on_demand_translations_per_day", 0)
+    await add_user(db, language="en")
+    await db["channels"].insert_one({"name": "chan"})
+    await db["chan"].insert_one(ad())
+    reply = await press_translate(bot, "tl_5_chan")
+    assert "Couldn't translate" in reply.await_args.args[0]
+    openai.assert_not_awaited()
+
+
 async def test_new_ads_are_translated_when_readers_hit_the_limit(
     db, channel_monitor, openai, monkeypatch
 ):

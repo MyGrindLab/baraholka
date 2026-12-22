@@ -218,6 +218,8 @@ describe('App', () => {
 
     render(<App />)
     const firstPost = await screen.findByText('chan_a/1')
+    // The observer is attached in an effect, which can run after the post appears
+    await waitFor(() => expect(scrollToEnd).toBeDefined())
     await act(async () => scrollToEnd())
 
     expect(postTexts()).toEqual(['chan_a/1', 'chan_a/2'])

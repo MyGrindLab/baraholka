@@ -36,7 +36,7 @@ from src.core.keywords import (
 from src.core.settings import settings
 from src.infrastructure.mongo import MongoDBRepository
 from src.services.channels import ChannelService
-from src.services.translations import get_translation
+from src.services.translations import TranslationLimitReached, get_translation
 
 logger = setup_logger("bot")
 
@@ -644,6 +644,9 @@ class SubscriptionBot(metaclass=Singleton):
 
         try:
             return await get_translation(self.mongo.db, channel, int(message_id))
+        except TranslationLimitReached:
+            logger.warning("The daily limit of on-demand translations is reached")
+            return None
         except Exception as e:
             logger.exception(f"Failed to translate {channel}/{message_id}: {e}")
             return None
