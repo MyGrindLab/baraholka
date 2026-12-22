@@ -37,3 +37,4 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - `make check` passes again: backend type errors fixed; bot commands no longer crash on edited messages or inaccessible notification messages
 - The "По дату" filter includes the selected day, and both date filters use Dubai time (KAN-62)
 - Bot: "Select all" in a category no longer switches off the subcategories that were already selected
+- Links in the bot and the README point to the new address, baraholka.site

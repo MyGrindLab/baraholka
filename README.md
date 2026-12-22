@@ -1,6 +1,6 @@
 # Baraholka
 
-One feed for Dubai's Telegram flea markets: [baraholka.org](https://baraholka.org).
+One feed for Dubai's Telegram flea markets: [baraholka.site](https://baraholka.site).
 
 Baraholka watches several Telegram channels, sorts every ad into categories with an OpenAI model, and shows the result in a searchable web feed. A Telegram bot notifies people about new ads that match the categories or keywords they follow.
 

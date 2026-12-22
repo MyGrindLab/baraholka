@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     )
 
     debug: bool = False
-    allow_origins: str = "https://baraholka.org"
+    allow_origins: str = "https://baraholka.site"
 
     api_id: int = 223123123
     api_hash: str = "jfosbfoubfu9b97347823f47vu"
