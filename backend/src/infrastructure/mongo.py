@@ -250,6 +250,15 @@ class MongoDBRepository:
                 {"$addToSet": {f"subscriptions.{category}": subcategory}},
             )
 
+    async def subscribe_to_subcategories(
+        self, user_id: int, category: str, subcategories: list[str]
+    ) -> None:
+        """Subscribe to several subcategories, keeping those already subscribed to."""
+        await self.db.users.update_one(
+            {"user_id": user_id},
+            {"$addToSet": {f"subscriptions.{category}": {"$each": subcategories}}},
+        )
+
     async def remove_subcategory_subscription(
         self, user_id: int, category: str, subcategory: str
     ):

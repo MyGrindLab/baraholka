@@ -197,6 +197,13 @@ async def test_select_all_and_clear_all_subcategories(press):
     assert (await press(f"sn_{CAT_ID}"))["subscriptions"] == {}
 
 
+async def test_select_all_keeps_what_is_already_selected(press):
+    await press(f"ss_{CAT_ID}_{SUB_ID}")
+    for _ in range(2):
+        user = await press(f"sa_{CAT_ID}")
+        assert set(user["subscriptions"][CATEGORY]) == set(CATEGORIES[CATEGORY])
+
+
 @pytest.mark.parametrize("prefix", ["us", "notif"])
 async def test_unsubscribe_buttons(press, prefix):
     await press(f"ss_{CAT_ID}_{SUB_ID}")

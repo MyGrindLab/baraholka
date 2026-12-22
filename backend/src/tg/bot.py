@@ -716,11 +716,9 @@ class SubscriptionBot(metaclass=Singleton):
             # Подписаться на все подкатегории в категории
             cat_id = data.replace("sa_", "")
             category = ID_TO_CATEGORY[cat_id]
-            subcategories = CATEGORIES.get(category, [])
-            for subcategory in subcategories:
-                await self.mongo.toggle_subcategory_subscription(
-                    user_id, category, subcategory
-                )
+            await self.mongo.subscribe_to_subcategories(
+                user_id, category, CATEGORIES[category]
+            )
             # Обновляем клавиатуру
             await self.show_subcategories(update, context, category)
 
