@@ -6,11 +6,15 @@ from pycommontools.resources.singleton import Singleton
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import Forbidden, TelegramError
 
+from src.core.i18n import DEFAULT_LANGUAGE, category_name, text_language, tr
 from src.core.keywords import MIN_PREFIX_LENGTH, keyword_id, tokenize
 from src.core.settings import settings
 from src.infrastructure.mongo import MongoDBRepository, normalize_keyword
 
 logger = setup_logger("notifications")
+
+# Telegram caps a message at 4096 characters; the full ad is one tap away anyway.
+MAX_TRANSLATION_LENGTH = 1000
 
 
 class NotificationService(metaclass=Singleton):
@@ -58,7 +62,7 @@ class NotificationService(metaclass=Singleton):
         if not classifications:
             return notified
 
-        all_subscribers = set()
+        all_subscribers: dict[int, str] = {}  # user id -> language
         notification_pairs = []
 
         for category, subcategories in classifications.items():
@@ -73,7 +77,9 @@ class NotificationService(metaclass=Singleton):
                 for subscriber in subscribers:
                     user_id = subscriber.get("user_id")
                     if user_id:
-                        all_subscribers.add(user_id)
+                        all_subscribers[user_id] = subscriber.get(
+                            "language", DEFAULT_LANGUAGE
+                        )
 
                 notification_pairs.append((category, subcategory))
 
@@ -86,11 +92,19 @@ class NotificationService(metaclass=Singleton):
 
         public_link = self._convert_to_public_link(link, channel_name)
 
-        for user_id in all_subscribers:
+        for user_id, language in all_subscribers.items():
             notification_text = self._format_notification_multi(
-                notification_pairs, public_link, channel_name
+                notification_pairs,
+                public_link,
+                channel_name,
+                language,
+                self._translation_for(item, language),
             )
-            keyboard = self._create_unsubscribe_keyboard_multi(notification_pairs)
+            keyboard = self._add_translate_button(
+                self._create_unsubscribe_keyboard_multi(notification_pairs, language),
+                item,
+                language,
+            )
 
             success = await self.send_notification(
                 user_id, notification_text, reply_markup=keyboard
@@ -138,13 +152,25 @@ class NotificationService(metaclass=Singleton):
                 continue
 
             # Check if any keywords match
-            matched_keywords = self._match_keywords(text, keywords)
+            language = subscriber.get("language", DEFAULT_LANGUAGE)
+            translation = self._translation_for(item, language)
+            matched = {
+                *self._match_keywords(text, keywords),
+                *self._match_keywords(translation, keywords),
+            }
+            matched_keywords = [keyword for keyword in keywords if keyword in matched]
 
             if matched_keywords:
                 notification_text = self._format_notification(
-                    ", ".join(matched_keywords), "", public_link
+                    ", ".join(matched_keywords), "", public_link, language, translation
                 )
-                keyboard = self._create_keyword_unsubscribe_keyboard(matched_keywords)
+                keyboard = self._add_translate_button(
+                    self._create_keyword_unsubscribe_keyboard(
+                        matched_keywords, language
+                    ),
+                    item,
+                    language,
+                )
 
                 success = await self.send_notification(
                     user_id, notification_text, reply_markup=keyboard
@@ -214,15 +240,55 @@ class NotificationService(metaclass=Singleton):
 
         return matched
 
+    @staticmethod
+    def _translation_for(item: dict, language: str) -> str:
+        """The ad's translation into the user's language, or "" if there is none."""
+        return item.get(f"text_{language}") or ""
+
+    @staticmethod
+    def _format_translation(translation: str) -> str:
+        if not translation:
+            return ""
+
+        if len(translation) > MAX_TRANSLATION_LENGTH:
+            translation = translation[:MAX_TRANSLATION_LENGTH].rstrip() + "…"
+
+        return f"{escape(translation)}\n\n"
+
+    @staticmethod
+    def _add_translate_button(
+        keyboard: InlineKeyboardMarkup | None, item: dict, language: str
+    ) -> InlineKeyboardMarkup | None:
+        """Put a translate button on top if the user needs a translation we lack."""
+        channel_name = item.get("channel_name")
+        readable = text_language(item.get("text")) in (None, language)
+        if readable or item.get(f"text_{language}") or not channel_name:
+            return keyboard
+
+        button = InlineKeyboardButton(
+            tr("translate", language),
+            callback_data=f"tl_{item['message_id']}_{channel_name}",
+        )
+        rows = keyboard.inline_keyboard if keyboard else ()
+        return InlineKeyboardMarkup([[button], *rows])
+
     def _format_notification_multi(
-        self, pairs: list[tuple[str, str]], link: str, channel_name: str
+        self,
+        pairs: list[tuple[str, str]],
+        link: str,
+        channel_name: str,
+        language: str = DEFAULT_LANGUAGE,
+        translation: str = "",
     ) -> str:
-        message = "🔔 <b>Новое объявление</b>\n\n"
+        message = tr("new_ad", language)
 
         for category, subcategory in pairs:
-            message += f"📁 <b>{escape(category)}:</b> {escape(subcategory)}\n"
+            message += (
+                f"📁 <b>{escape(category_name(category, language))}:</b> "
+                f"{escape(category_name(subcategory, language))}\n"
+            )
 
-        message += "\n"
+        message += "\n" + self._format_translation(translation)
 
         if link:
             message += f"{escape(link)}\n\n"
@@ -230,19 +296,27 @@ class NotificationService(metaclass=Singleton):
         if channel_name:
             channel = escape(channel_name)
             message += (
-                f"📡 <b>Канал:</b> <a href='https://t.me/{channel}'>{channel}</a>\n\n"
+                tr("ad_channel", language)
+                + f"<a href='https://t.me/{channel}'>{channel}</a>\n\n"
             )
 
         return message
 
-    def _format_notification(self, category: str, subcategory: str, link: str) -> str:
-        message = "🔔 <b>Новое объявление</b>\n\n"
+    def _format_notification(
+        self,
+        category: str,
+        subcategory: str,
+        link: str,
+        language: str = DEFAULT_LANGUAGE,
+        translation: str = "",
+    ) -> str:
+        message = tr("new_ad", language)
         message += f"📁 <b>{escape(category)}</b>"
 
         if subcategory:
             message += f"\n   └ {escape(subcategory)}"
 
-        message += "\n\n"
+        message += "\n\n" + self._format_translation(translation)
 
         if link:
             message += escape(link)
@@ -250,7 +324,7 @@ class NotificationService(metaclass=Singleton):
         return message
 
     def _create_unsubscribe_keyboard_multi(
-        self, pairs: list[tuple[str, str]]
+        self, pairs: list[tuple[str, str]], language: str = DEFAULT_LANGUAGE
     ) -> InlineKeyboardMarkup | None:
         from src.tg.bot import CATEGORY_IDS, SUBCATEGORY_IDS
 
@@ -265,9 +339,11 @@ class NotificationService(metaclass=Singleton):
 
             if cat_id is not None and subcat_id is not None:
                 callback_data = f"notif_{cat_id}_{subcat_id}"
-                button_text = f"🔕 {category} → {subcategory}"
+                cat_name = category_name(category, language)
+                subcat_name = category_name(subcategory, language)
+                button_text = f"🔕 {cat_name} → {subcat_name}"
                 if len(button_text) > 40:
-                    button_text = f"🔕 {category[:15]}... → {subcategory[:15]}..."
+                    button_text = f"🔕 {cat_name[:15]}... → {subcat_name[:15]}..."
                 keyboard.append(
                     [InlineKeyboardButton(button_text, callback_data=callback_data)]
                 )
@@ -275,7 +351,7 @@ class NotificationService(metaclass=Singleton):
         return InlineKeyboardMarkup(keyboard) if keyboard else None
 
     def _create_keyword_unsubscribe_keyboard(
-        self, matched_keywords: list[str]
+        self, matched_keywords: list[str], language: str = DEFAULT_LANGUAGE
     ) -> InlineKeyboardMarkup:
         """Create keyboard with unsubscribe buttons for matched keywords."""
         keyboard = []
@@ -286,7 +362,7 @@ class NotificationService(metaclass=Singleton):
             keyboard.append(
                 [
                     InlineKeyboardButton(
-                        f"🔕 Отписаться от: {keyword}",
+                        tr("unsubscribe_from", language, name=keyword),
                         callback_data=f"kw_notif_{keyword_id(keyword)}",
                     )
                 ]
@@ -295,7 +371,7 @@ class NotificationService(metaclass=Singleton):
         return InlineKeyboardMarkup(keyboard)
 
     def _create_unsubscribe_keyboard(
-        self, category: str, subcategory: str
+        self, category: str, subcategory: str, language: str = DEFAULT_LANGUAGE
     ) -> InlineKeyboardMarkup | None:
         """Create inline keyboard with unsubscribe button."""
         # Import here to avoid circular dependency
@@ -316,7 +392,8 @@ class NotificationService(metaclass=Singleton):
         keyboard = [
             [
                 InlineKeyboardButton(
-                    "🔕 Отписаться от этой категории", callback_data=callback_data
+                    tr("unsubscribe_from_category", language),
+                    callback_data=callback_data,
                 )
             ]
         ]

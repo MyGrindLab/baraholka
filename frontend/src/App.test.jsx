@@ -9,6 +9,7 @@ vi.mock('./services/api', () => ({
   default: {
     getItems: vi.fn(),
     getCategories: vi.fn(),
+    getCategoryNames: vi.fn(),
     getChannels: vi.fn(),
     getReplies: vi.fn(),
     getBotConfig: vi.fn(() => ({ username: 'testbot' }))
@@ -43,6 +44,7 @@ describe('App', () => {
     vi.clearAllMocks()
     api.getBotConfig.mockReturnValue({ username: 'testbot' })
     api.getCategories.mockResolvedValue({ Электроника: ['Телефоны'], Мебель: ['Диваны'] })
+    api.getCategoryNames.mockResolvedValue({})
     api.getChannels.mockResolvedValue([{ name: 'chan_a' }, { name: 'chan_b' }])
     api.getItems.mockResolvedValue({ items, total_pages: 1 })
   })

@@ -9,10 +9,12 @@ from src.infrastructure.mongo import MongoDBRepository
 from src.schemas.message import (
     MessageItem,
     MessagePaginationSearchParams,
+    Translation,
 )
 from src.schemas.pagination import PaginatedResponse
 from src.services.channels import ChannelService
 from src.services.messages import find_feed_page, get_all_replies
+from src.services.translations import get_translation
 
 logger = setup_logger("api.messages")
 
@@ -49,7 +51,8 @@ async def get_items(
         query[f"classifications.{params.category}"] = {"$exists": True}
 
     if params.search:
-        query["text"] = {"$regex": re.escape(params.search), "$options": "i"}
+        pattern = {"$regex": re.escape(params.search), "$options": "i"}
+        query["$or"] = [{"text": pattern}, {"text_en": pattern}, {"text_ru": pattern}]
 
     if params.date_from or params.date_to:
         date_query = {}
@@ -114,6 +117,26 @@ async def get_item_by_id(channel: str, message_id: int) -> MessageItem:
         )
 
     return MessageItem(**item)
+
+
+@router.post("/{channel}/{message_id}/translation")
+async def translate_item(channel: str, message_id: int) -> Translation:
+    """Translation of an ad into the other language, made now if there is none yet."""
+    await ensure_channel(channel)
+
+    try:
+        text = await get_translation(MongoDBRepository().db, channel, message_id)
+    except Exception as e:
+        logger.exception(f"Failed to translate {channel}/{message_id}: {e}")
+        raise HTTPException(status_code=502, detail="Translation failed") from e
+
+    if text is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Item with message_id {message_id} in channel {channel} not found",
+        )
+
+    return Translation(text=text)
 
 
 @router.get("/{channel}/{message_id}/replies")

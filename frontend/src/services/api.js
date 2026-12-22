@@ -82,6 +82,38 @@ class ApiService {
   }
 
   /**
+   * Get English display names of categories and subcategories
+   * @returns {Promise<Object>} English names keyed by the original name
+   */
+  async getCategoryNames() {
+    const response = await fetch(`${API_BASE_URL}/category-names`)
+
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`)
+    }
+
+    return response.json()
+  }
+
+  /**
+   * Get an ad translated from Russian to English or the other way round; takes a few seconds if it isn't stored yet
+   * @param {string} channel - Channel name
+   * @param {number} messageId - Message ID
+   * @returns {Promise<string>} Translated text
+   */
+  async translate(channel, messageId) {
+    const response = await fetch(`${API_BASE_URL}/${channel}/${messageId}/translation`, {
+      method: 'POST'
+    })
+
+    if (!response.ok) {
+      throw new Error(`HTTP error! status: ${response.status}`)
+    }
+
+    return (await response.json()).text
+  }
+
+  /**
    * Get replies for a specific message
    * @param {string} channel - Channel name
    * @param {number} messageId - Message ID

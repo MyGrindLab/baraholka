@@ -10,6 +10,7 @@ from pycommontools.resources.singleton import Singleton
 from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import DuplicateKeyError
 
+from src.core.i18n import DEFAULT_LANGUAGE
 from src.core.settings import settings
 
 logger = setup_logger("mongo")
@@ -168,7 +169,10 @@ class MongoDBRepository:
 
         return out_
 
-    async def ensure_user(self, user_id: int, username: str) -> dict:
+    async def ensure_user(
+        self, user_id: int, username: str, language: str = DEFAULT_LANGUAGE
+    ) -> dict:
+        """Create or refresh a user. `language` only applies to a new one."""
         result = await self.db.users.find_one_and_update(
             {"user_id": user_id},
             {
@@ -181,6 +185,7 @@ class MongoDBRepository:
                     "subscriptions": {},
                     "keywords": [],
                     "channels": [],
+                    "language": language,
                     "created_at": datetime.now(UTC),
                 },
                 # /start means the user is talking to the bot again: un-block.
@@ -203,6 +208,16 @@ class MongoDBRepository:
         await self.db.users.update_one(
             {"user_id": user_id, "blocked_at": {"$ne": None}},
             {"$unset": {"blocked_at": "", "blocked_reason": ""}},
+        )
+
+    async def get_user_language(self, user_id: int) -> str | None:
+        """Language of a user, or None if the user is unknown."""
+        user = await self.db.users.find_one({"user_id": user_id})
+        return user.get("language", DEFAULT_LANGUAGE) if user else None
+
+    async def set_user_language(self, user_id: int, language: str) -> None:
+        await self.db.users.update_one(
+            {"user_id": user_id}, {"$set": {"language": language}}
         )
 
     async def get_user_subscriptions(self, user_id: int) -> dict:

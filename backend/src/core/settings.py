@@ -23,6 +23,8 @@ class Settings(BaseSettings):
 
     openai_api_key: str = ""
     openai_model: str = "gpt-4.1-mini"
+    # Text only, so a cheaper model will do.
+    openai_translation_model: str = "gpt-4o-mini"
     telegram_bot_token: str = ""
 
     messages_batch_size: int = 100

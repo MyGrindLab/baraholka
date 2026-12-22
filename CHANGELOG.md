@@ -16,6 +16,8 @@ Every `/feature` and `/fix` run adds **one line** under `[Unreleased]` before th
 - Dark theme: a header toggle switches the UI (and embedded Telegram posts) to dark; follows the OS setting until you choose, and remembers your choice (KAN-69)
 - The bot stops sending notifications to users who blocked it, and resumes automatically if they message it again (KAN-70)
 - README and CLAUDE.md files describe Baraholka instead of the template it was forked from (KAN-65)
+- English version of the site and the bot: switch with the EN/RU button in the header or /language in the bot; new visitors start in their browser's or Telegram's language, existing bot users stay on Russian
+- Russian ads are translated into English and English ads into Russian: a Translate button on a post shows the translation, bot notifications include it, and search and keywords find it; older ads are translated when somebody asks
 
 ### Changed
 - Lint, type checks and tests must pass before a new version is built and deployed (KAN-60)

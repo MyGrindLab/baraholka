@@ -10,11 +10,13 @@ from telethon import TelegramClient
 from telethon.sessions import StringSession
 from telethon.tl.types import Channel, User
 
+from src.core.i18n import OTHER_LANGUAGE, text_language
 from src.core.settings import settings
 from src.infrastructure.mongo import MongoDBRepository
 from src.services.channels import ChannelService
 from src.services.chatgpt import classify_ad
 from src.services.notifications import NotificationService
+from src.services.translations import translate_text
 
 logger = setup_logger("monitor")
 
@@ -264,17 +266,21 @@ class ChannelMonitor:
                 # OpenAI is probably still down: leave the time for new messages.
                 return
 
+            result = {
+                "classifications": classifications,
+                **await self._translate(item, classifications),
+            }
             await collection.update_one(
                 by_id,
                 {
-                    "$set": {"classifications": classifications},
+                    "$set": result,
                     "$unset": {
                         "classification_status": "",
                         "classification_attempts": "",
                     },
                 },
             )
-            item["classifications"] = classifications
+            item.update(result)
             await self._notify(item)
 
     async def _fetch_batch(
@@ -374,6 +380,7 @@ class ChannelMonitor:
                 item["classifications"] = {}
                 item["classification_status"] = "failed"
 
+            item.update(await self._translate(item, item["classifications"]))
             await self.mongo.save_messages(channel, [item])
 
             # A failed ad is announced once a retry classifies it.
@@ -384,6 +391,24 @@ class ChannelMonitor:
 
         logger.info(f"Total prompt tokens: {total_input_tokens}")
         logger.info(f"Total completion tokens: {total_output_tokens}")
+
+    async def _translate(self, item: dict, classifications: dict) -> dict[str, str]:
+        """Return the field holding the ad's translation, or {} if it has none.
+
+        Hidden ads aren't worth paying for. A failure is only logged: the ad is
+        published anyway, and readers can still ask for a translation.
+        """
+        language = text_language(item["text"])
+        if not classifications or not language:
+            return {}
+
+        try:
+            translation = await translate_text(self.mongo.db, item["text"])
+        except Exception as e:
+            logger.warning("Failed to translate message %s: %s", item["message_id"], e)
+            return {}
+
+        return {f"text_{OTHER_LANGUAGE[language]}": translation}
 
     async def _notify(self, item: dict) -> None:
         try:
